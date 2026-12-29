@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
+import { adminFetcher } from "@/lib/admin/fetcher";
 import useSWR from "swr";
 import type { SaleRecord } from "@/types";
 import { formatARS } from "@/lib/utils";
@@ -13,18 +14,17 @@ interface SaleWithCustomer extends SaleRecord {
   customer_phone?: string | null;
 }
 
-const fetcher = (url: string) =>
-  fetch(url).then((r) => r.json() as Promise<SaleRecord[]>);
+const fetcher = adminFetcher<SaleRecord[]>;
 
 function MarginBadge({ sale, cost }: { sale: number; cost: number }) {
-  const m = Math.round(((sale - cost) / sale) * 100);
+  const m = sale > 0 ? Math.round(((sale - cost) / sale) * 100) : 0;
   const cls =
     m >= 40
       ? "bg-green-600/10 text-green-600"
       : m >= 20
       ? "bg-yellow-500/10 text-yellow-600"
       : "bg-red-600/10 text-red-600";
-  return <span className={`label-tag text-[10px] px-2 py-0.5 ${cls}`}>{m}%</span>;
+  return <span className={`label-tag text-xs px-2 py-0.5 ${cls}`}>{m}%</span>;
 }
 
 const HEADERS = [
@@ -33,7 +33,7 @@ const HEADERS = [
 ];
 
 export default function SalesTable() {
-  const { data: sales, isLoading, mutate } = useSWR<SaleWithCustomer[]>(
+  const { data: sales, error, isLoading, mutate } = useSWR<SaleWithCustomer[]>(
     "/api/admin/sales?limit=200",
     fetcher
   );
@@ -73,19 +73,18 @@ export default function SalesTable() {
   }
 
   const deleteSaleDate = deleteSale
-    ? new Date(deleteSale.created_at).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit" })
+    ? new Date(deleteSale.created_at).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "America/Argentina/Buenos_Aires" })
     : "";
 
   return (
     <div className="space-y-6">
       <div className="flex items-end justify-between gap-4">
         <div>
-          <p className="label-tag text-muted-foreground text-[10px] mb-1">HISTORIAL</p>
-          <h1 className="font-bebas text-5xl">VENTAS</h1>
+          <h1 className="font-display text-4xl">Ventas</h1>
         </div>
         <button
           onClick={exportCSV}
-          className="label-tag text-[11px] px-6 py-3 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors shrink-0"
+          className="label-tag text-xs px-6 py-3 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors shrink-0"
         >
           EXPORTAR CSV
         </button>
@@ -100,6 +99,8 @@ export default function SalesTable() {
         </div>
       )}
 
+      {error && <p role="alert" className="text-sm text-red-600">{error.message}</p>}
+
       <div className="bg-card border border-border overflow-x-auto">
         <table className="w-full text-sm min-w-[860px]">
           <thead className="border-b border-border">
@@ -107,7 +108,7 @@ export default function SalesTable() {
               {HEADERS.map((h, i) => (
                 <th
                   key={i}
-                  className="label-tag text-[10px] text-muted-foreground text-left px-4 py-3 whitespace-nowrap"
+                  className="label-tag text-xs text-muted-foreground text-left px-4 py-3 whitespace-nowrap"
                 >
                   {h}
                 </th>
@@ -140,6 +141,7 @@ export default function SalesTable() {
                     <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                       {new Date(s.created_at).toLocaleDateString("es-AR", {
                         day: "2-digit", month: "2-digit", year: "2-digit",
+                        timeZone: "America/Argentina/Buenos_Aires",
                       })}
                     </td>
                     <td className="px-4 py-3 font-medium max-w-[180px] truncate">{s.product_name}</td>
@@ -151,7 +153,7 @@ export default function SalesTable() {
                       <MarginBadge sale={s.sale_price} cost={s.cost_price} />
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`label-tag text-[10px] px-2 py-0.5 ${
+                      <span className={`label-tag text-xs px-2 py-0.5 ${
                         s.channel === "online"
                           ? "bg-brand-green/10 text-brand-green"
                           : "bg-muted text-muted-foreground"
@@ -159,7 +161,7 @@ export default function SalesTable() {
                         {s.channel}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{s.payment_method}</td>
+                    <td className="px-4 py-3 text-muted-foreground capitalize">{s.payment_method === "transfer" ? "transferencia" : s.payment_method}</td>
                     <td className="px-4 py-3 max-w-[160px]">
                       {s.customer_name ? (
                         <div>
@@ -167,7 +169,7 @@ export default function SalesTable() {
                           {s.customer_email && (
                             <a
                               href={`mailto:${s.customer_email}`}
-                              className="label-tag text-[10px] text-brand-green hover:underline truncate block"
+                              className="text-xs text-brand-green hover:underline truncate block"
                             >
                               {s.customer_email}
                             </a>

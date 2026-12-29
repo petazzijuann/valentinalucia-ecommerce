@@ -1,75 +1,64 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
+import { cloudinaryLoader } from "@/lib/cloudinary/loader";
+import { colorHasStock, getPurchasableColors, productSizesInStock, productUnits } from "@/lib/stock";
+import { sizeLabel } from "@/lib/sizes";
 import { formatARS } from "@/lib/utils";
 import type { ProductPublic } from "@/types";
 
-export default function ProductCard({ product }: { product: ProductPublic }) {
-  const image1 = product.images[0];
-  const image2 = product.images[1]; // segunda foto para el swap en hover
+const SIZES = "(max-width: 768px) 50vw, (max-width: 1280px) 33vw, 25vw";
 
-  const sizes = Object.entries(product.stock as Record<string, number>)
-    .filter(([, qty]) => qty > 0)
-    .map(([size]) => size);
+export default function ProductCard({ product, priority = false }: { product: ProductPublic; priority?: boolean }) {
+  // Se muestra el primer color que se puede comprar, y solo talles con stock.
+  const colors    = getPurchasableColors(product);
+  const available = colors.filter(colorHasStock);
+  const [front, back] = (available[0] ?? colors[0]).images;
+  const sizes = productSizesInStock(product);
+  const units = productUnits(product);
 
   return (
     <Link href={`/producto/${product.slug}`} className="group block">
-      {/* Imagen */}
-      <div className="relative aspect-[3/4] bg-muted overflow-hidden mb-3">
-        {image1 ? (
-          <>
-            {/* Foto principal — hace zoom y se desvanece en hover */}
-            <Image
-              src={image1}
-              alt={product.name}
-              fill
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-              className={`object-cover transition-[transform,opacity] duration-500 ease-out will-change-[transform,opacity] ${
-                image2
-                  ? "group-hover:scale-[1.08] group-hover:opacity-0"
-                  : "group-hover:scale-[1.04]"
-              }`}
-            />
-
-            {/* Foto secundaria — aparece desde ligeramente zoomada en hover */}
-            {image2 && (
-              <Image
-                src={image2}
-                alt={product.name}
-                fill
-                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                className="object-cover transition-opacity duration-500 ease-out will-change-[opacity] scale-[1.08] opacity-0 group-hover:opacity-100"
-              />
-            )}
-          </>
-        ) : (
-          <div className="absolute inset-0 bg-muted flex items-center justify-center">
-            <span className="label-tag text-muted-foreground">SIN IMAGEN</span>
-          </div>
+      <div className="relative aspect-[3/4] overflow-hidden rounded bg-muted">
+        {front && (
+          <Image
+            src={front}
+            alt={product.name}
+            fill
+            loader={cloudinaryLoader}
+            loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : undefined}
+            sizes={SIZES}
+            className="object-cover"
+          />
         )}
-
-        {/* Tag de categoría */}
-        <div className="absolute top-3 left-3 z-10">
-          <span className="label-tag bg-brand-green text-brand-cream px-2 py-1 text-[10px]">
-            {product.category.toUpperCase()}
+        {back && (
+          <Image
+            src={back}
+            alt=""
+            fill
+            loader={cloudinaryLoader}
+            sizes={SIZES}
+            className="hidden object-cover opacity-0 transition-opacity duration-500 group-hover:opacity-100 [@media(hover:hover)]:block"
+          />
+        )}
+        {units === 0 && (
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-brand-cream px-3 py-1 text-sm leading-tight text-brand-green">
+            Agotado
           </span>
-        </div>
+        )}
       </div>
 
-      {/* Info */}
-      <div>
-        <h3 className="font-bebas text-xl leading-tight group-hover:text-brand-green group-hover:-translate-y-0.5 transition-[color,transform] duration-300">
-          {product.name}
-        </h3>
-
-        <div className="flex items-center justify-between mt-1">
-          <p className="price-text">{formatARS(product.price_sale)}</p>
-          {sizes.length > 0 && (
-            <p className="label-tag text-muted-foreground text-[10px]">
-              {sizes.join(" · ")}
-            </p>
-          )}
-        </div>
+      <div className="mt-3 flex flex-col gap-x-4 leading-snug sm:flex-row sm:justify-between">
+        <h3 className="min-w-0 font-sans font-normal decoration-brand-green/40 underline-offset-4 group-hover:underline">{product.name}</h3>
+        <p className="shrink-0 font-medium tabular-nums">{formatARS(product.price_sale)}</p>
       </div>
+      <p className="mt-0.5 text-sm text-muted-foreground">
+        {sizes.map(sizeLabel).join(", ")}
+        {available.length > 1 && ` · ${available.length} colores`}
+        {units === 1 && <span className="text-brand-green"> · Última unidad</span>}
+      </p>
     </Link>
   );
 }

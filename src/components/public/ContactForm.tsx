@@ -1,143 +1,60 @@
 "use client";
 
 import { useState } from "react";
-import { z } from "zod";
-import { Check } from "lucide-react";
 
-const schema = z.object({
-  nombre:  z.string().min(2, "Ingresá tu nombre"),
-  email:   z.string().email("Email inválido"),
-  asunto:  z.string().max(100).optional(),
-  mensaje: z.string().min(10, "El mensaje es demasiado corto"),
-});
+type Status = "idle" | "loading" | "done" | "error";
 
-type Status = "idle" | "loading" | "success" | "error";
-
-function FloatingField({
-  id, label, type = "text", required = false, maxLength, isTextarea = false,
-  value, onChange, error,
-}: {
-  id: string; label: string; type?: string; required?: boolean;
-  maxLength?: number; isTextarea?: boolean;
-  value: string; onChange: (v: string) => void; error?: string;
-}) {
-  const base =
-    "peer w-full bg-transparent border-b border-border pt-5 pb-2 text-sm focus:outline-none focus:border-brand-green transition-colors placeholder-transparent";
-  const labelCls =
-    "absolute left-0 top-5 text-sm text-muted-foreground transition-all duration-200 " +
-    "peer-focus:top-0 peer-focus:text-xs peer-focus:text-brand-green " +
-    "peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:text-xs";
-
-  return (
-    <div className="relative">
-      {isTextarea ? (
-        <textarea
-          id={id}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder=" "
-          required={required}
-          maxLength={maxLength}
-          rows={5}
-          className={`${base} resize-none`}
-        />
-      ) : (
-        <input
-          id={id}
-          type={type}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder=" "
-          required={required}
-          maxLength={maxLength}
-          className={base}
-        />
-      )}
-      <label htmlFor={id} className={labelCls}>{label}</label>
-      {error && <p className="label-tag text-red-600 text-[10px] mt-1">{error}</p>}
-    </div>
-  );
-}
+const FIELDS = [
+  { name: "nombre",  label: "Nombre",            type: "text",  autoComplete: "name",  required: true,  minLength: 2, maxLength: 120 },
+  { name: "email",   label: "Email",             type: "email", autoComplete: "email", required: true,  maxLength: 200 },
+  { name: "asunto",  label: "Asunto (opcional)", type: "text",  autoComplete: "off",   required: false, maxLength: 100 },
+];
 
 export default function ContactForm() {
-  const [form, setForm]     = useState({ nombre: "", email: "", asunto: "", mensaje: "" });
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<Status>("idle");
-  const [serverError, setServerError] = useState("");
+  const [error, setError] = useState("");
 
-  function set(field: string) {
-    return (v: string) => setForm((f) => ({ ...f, [field]: v }));
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setErrors({});
-    setServerError("");
-
-    const parsed = schema.safeParse(form);
-    if (!parsed.success) {
-      const errs: Record<string, string> = {};
-      parsed.error.issues.forEach((err) => { errs[String(err.path[0])] = err.message; });
-      setErrors(errs);
-      return;
-    }
-
+    const form = e.currentTarget;
     setStatus("loading");
-    const res = await fetch("/api/contact", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
-
-    if (res.ok) {
-      setStatus("success");
-      setTimeout(() => {
-        setForm({ nombre: "", email: "", asunto: "", mensaje: "" });
-        setStatus("idle");
-      }, 3000);
-    } else {
-      const data = await res.json() as { error?: string };
-      setServerError(data.error ?? "Error al enviar. Intentá de nuevo.");
-      setStatus("error");
+    try {
+      const res = await fetch("/api/contact", {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify(Object.fromEntries(new FormData(form))),
+      });
+      if (res.ok) {
+        form.reset();
+        setStatus("done");
+        return;
+      }
+      const data = await res.json().catch(() => null) as { error?: string } | null;
+      setError(data?.error ?? "No pudimos enviar tu mensaje. Probá de nuevo.");
+    } catch {
+      setError("Parece que no hay conexión. Tu mensaje sigue acá: probá de nuevo.");
     }
+    setStatus("error");
   }
-
-  const isLoading = status === "loading";
-  const isSuccess = status === "success";
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-      <FloatingField id="nombre"  label="Nombre *"  value={form.nombre}  onChange={set("nombre")}  required error={errors.nombre} />
-      <FloatingField id="email"   label="Email *"   type="email" value={form.email}   onChange={set("email")}   required error={errors.email} />
-      <FloatingField id="asunto"  label="Asunto"    value={form.asunto}  onChange={set("asunto")}  maxLength={100} />
-      <FloatingField id="mensaje" label="Mensaje *" value={form.mensaje} onChange={set("mensaje")} required isTextarea error={errors.mensaje} />
-
-      {isSuccess && (
-        <p className="label-tag text-green-600 text-xs">
-          ✓ Recibimos tu consulta. Te respondemos en menos de 24hs.
-        </p>
-      )}
-      {status === "error" && serverError && (
-        <p className="label-tag text-red-600 text-xs">{serverError}</p>
-      )}
-
-      <button
-        type="submit"
-        disabled={isLoading || isSuccess}
-        className="relative overflow-hidden group w-full py-4 bg-brand-green text-brand-cream font-bold tracking-widest text-sm flex items-center justify-center gap-3 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        {!isLoading && !isSuccess && (
-          <span className="absolute inset-0 bg-brand-cream -translate-x-full group-hover:translate-x-0 transition-transform duration-100 ease-in-out" aria-hidden />
-        )}
-        <span className={`relative z-10 flex items-center gap-2 transition-colors duration-100 ${!isLoading && !isSuccess ? "group-hover:text-brand-green" : ""}`}>
-          {isSuccess ? (
-            <><Check size={16} />MENSAJE ENVIADO</>
-          ) : isLoading ? (
-            <><span className="w-4 h-4 border-2 border-brand-cream/40 border-t-brand-cream rounded-full animate-spin" />ENVIANDO...</>
-          ) : (
-            "ENVIAR MENSAJE"
-          )}
-        </span>
+    <form onSubmit={handleSubmit} onChange={() => status === "done" && setStatus("idle")} className="flex flex-col gap-5">
+      {FIELDS.map(({ label, ...field }) => (
+        <label key={field.name} className="block">
+          <span className="mb-1.5 block">{label}</span>
+          <input {...field} className="campo" />
+        </label>
+      ))}
+      <label className="block">
+        <span className="mb-1.5 block">Mensaje</span>
+        <textarea name="mensaje" required minLength={10} maxLength={1000} rows={5} className="campo resize-y" />
+      </label>
+      <div aria-live="polite">
+        {status === "done" && <p className="font-medium text-brand-green">Recibimos tu mensaje. Te respondemos por email.</p>}
+        {status === "error" && <p className="text-vl-error">{error}</p>}
+      </div>
+      <button type="submit" disabled={status === "loading"} className="btn btn-vino">
+        {status === "loading" ? "Enviando…" : "Enviar mensaje"}
       </button>
     </form>
   );

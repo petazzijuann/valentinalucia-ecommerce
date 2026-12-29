@@ -48,7 +48,7 @@ export default function ProdeAuthForm({ mode }: { mode: Mode }) {
     <div className="w-full max-w-sm mx-auto">
       <div className="mb-8 text-center">
         <p className="label-tag text-cream-dark text-[10px] tracking-widest">PRODE · FASE DE GRUPOS</p>
-        <h1 className="font-bebas text-4xl text-brand-cream tracking-widest mt-1">
+        <h1 className="font-display text-4xl text-brand-cream tracking-widest mt-1">
           {isRegistro ? "CREAR CUENTA" : "INGRESAR"}
         </h1>
       </div>

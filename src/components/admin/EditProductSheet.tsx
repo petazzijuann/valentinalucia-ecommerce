@@ -3,15 +3,23 @@
 import { useState, useEffect } from "react";
 import { X } from "lucide-react";
 import type { ProductAdmin, StockMap, ColorVariant } from "@/types";
-import { LETTER_SIZES as SIZES_DEFAULT, PANTALON_SIZES as SIZES_PANTALON } from "@/lib/sizes";
+import { adminRequest } from "@/lib/admin/fetcher";
+import { LETTER_SIZES, PANTALON_SIZES, sortSizes } from "@/lib/sizes";
+import { isMultiColor as hasColors } from "@/lib/stock";
 
 const CATEGORIES     = ["remeras", "pantalones", "buzos", "vestidos", "accesorios", "calzado"] as const;
 
-function getFormSizes(category: string): string[] {
-  return category === "pantalones"
-    ? [...SIZES_PANTALON, "ÚNICO"]
-    : [...SIZES_DEFAULT, "ÚNICO"];
+/**
+ * Talles del formulario: los de la categoría más cualquiera que el producto ya
+ * tenga cargado. Así guardar nunca borra unidades de un talle que no se ve.
+ */
+function getFormSizes(form: Pick<FormState, "category" | "stock" | "color_variants">): string[] {
+  const usual = form.category === "pantalones" ? PANTALON_SIZES : LETTER_SIZES;
+  const loaded = [form.stock, ...form.color_variants.map((v) => v.stock)].flatMap((m) => Object.keys(m));
+  return sortSizes([...new Set([...usual, "ÚNICO", ...loaded])]);
 }
+
+const toInputs = (stock: StockMap) => Object.fromEntries(Object.entries(stock ?? {}).map(([size, q]) => [size, String(q)]));
 
 interface Props {
   product: ProductAdmin | null;
@@ -46,9 +54,7 @@ interface FormState {
 }
 
 function toForm(p: ProductAdmin): FormState {
-  const stock         = p.stock as StockMap;
   const colorVariants = (p.color_variants ?? []) as ColorVariant[];
-  const sizes         = getFormSizes(p.category);
 
   return {
     name:           p.name,
@@ -56,7 +62,7 @@ function toForm(p: ProductAdmin): FormState {
     category:       p.category,
     price_sale:     String(p.price_sale),
     price_cost:     String(p.price_cost),
-    stock:          Object.fromEntries(sizes.map((s) => [s, String(stock[s] ?? 0)])),
+    stock:          toInputs(p.stock as StockMap),
     tags:           p.tags.join(", "),
     is_published:   p.is_published,
     weight_g:   p.weight_g  !== null ? String(p.weight_g)  : "",
@@ -66,24 +72,18 @@ function toForm(p: ProductAdmin): FormState {
     color_variants: colorVariants.map((cv): FormColorVariant => ({
       name:   cv.name,
       images: cv.images,
-      stock:  Object.fromEntries(sizes.map((s) => [s, String(cv.stock[s] ?? 0)])),
+      stock:  toInputs(cv.stock),
     })),
   };
 }
 
 export default function EditProductSheet({ product, open, onOpenChange, onSaved }: Props) {
-  const [form,   setForm]   = useState<FormState | null>(null);
+  // Se monta de nuevo con cada producto (ver `key` en ProductsTable).
+  const [form,   setForm]   = useState<FormState | null>(product ? toForm(product) : null);
   const [saving, setSaving] = useState(false);
   const [error,  setError]  = useState<string | null>(null);
   const [activeColorTab, setActiveColorTab] = useState(0);
-
-  useEffect(() => {
-    if (product) {
-      setForm(toForm(product));
-      setActiveColorTab(0);
-    }
-    setError(null);
-  }, [product]);
+  const [newSize, setNewSize] = useState("");
 
   // Close on Escape
   useEffect(() => {
@@ -105,14 +105,11 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
     if (isNaN(price_sale) || price_sale <= 0) { setError("Precio de venta inválido."); return; }
     if (isNaN(price_cost) || price_cost <= 0) { setError("Precio de costo inválido."); return; }
 
-    const sizes = getFormSizes(form.category);
+    const sizes = getFormSizes(form);
     const stock = Object.fromEntries(
       sizes.map((s) => [s, Math.max(0, parseInt(form.stock[s] ?? "0", 10) || 0)])
     );
     const tags = form.tags.split(",").map((t) => t.trim()).filter(Boolean);
-
-    const hasMultipleColors = form.color_variants.length > 1 ||
-      (form.color_variants.length === 1 && form.color_variants[0].name !== "Único");
 
     // Convertir stock de color_variants a números (talles correctos por categoría)
     const color_variants = form.color_variants.map((cv) => ({
@@ -121,11 +118,6 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
         sizes.map((s) => [s, Math.max(0, parseInt(String(cv.stock[s] ?? "0"), 10) || 0)])
       ),
     }));
-
-    // Si hay multi-color, sincronizar stock legacy con primer color para backward compat
-    const legacyStock = hasMultipleColors && color_variants.length > 0
-      ? color_variants[0].stock
-      : stock;
 
     // Parsear dimensiones (vacío → null)
     function parseDim(val: string): number | null {
@@ -136,16 +128,14 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
     setSaving(true);
     setError(null);
 
-    const res = await fetch(`/api/admin/products/${product.id}`, {
-      method:  "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    // El servidor deja de acuerdo el stock general con el de los colores.
+    const failed = await adminRequest(`/api/admin/products/${product.id}`, "PUT", {
         name:           form.name.trim(),
         description:    form.description.trim(),
         category:       form.category,
         price_sale,
         price_cost,
-        stock:          legacyStock,
+        stock,
         tags,
         is_published:   form.is_published,
         weight_g:       parseDim(form.weight_g),
@@ -153,16 +143,12 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
         width_cm:       parseDim(form.width_cm),
         height_cm:      parseDim(form.height_cm),
         ...(form.color_variants.length > 0 && { color_variants }),
-      }),
+        updated_at:     product.updated_at,
     });
 
     setSaving(false);
 
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error ?? "Error al guardar.");
-      return;
-    }
+    if (failed) { setError(failed); return; }
 
     onSaved();
     onOpenChange(false);
@@ -174,8 +160,19 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
     setForm((prev) => prev ? { ...prev, [key]: val } : prev);
   }
 
-  const isMultiColor = form.color_variants.length > 1 ||
-    (form.color_variants.length === 1 && form.color_variants[0].name !== "Único");
+  const isMultiColor = hasColors(form.color_variants as unknown as ColorVariant[]);
+  const sizes = getFormSizes(form);
+
+  function addSize() {
+    const size = newSize.trim().toUpperCase();
+    if (!size) return;
+    setForm((prev) => prev ? {
+      ...prev,
+      stock: { [size]: "0", ...prev.stock },
+      color_variants: prev.color_variants.map((v) => ({ ...v, stock: { [size]: "0", ...v.stock } })),
+    } : prev);
+    setNewSize("");
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -189,7 +186,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
       <div className="relative z-10 bg-card border-l border-border w-full max-w-lg flex flex-col shadow-xl overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-5 border-b border-border shrink-0">
-          <h2 className="font-bebas text-2xl tracking-wide">EDITAR PRODUCTO</h2>
+          <h2 className="font-display text-2xl tracking-wide">Editar producto</h2>
           <button
             onClick={() => onOpenChange(false)}
             className="p-1 hover:text-muted-foreground transition-colors"
@@ -204,13 +201,13 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
 
           {/* Slug (readonly) */}
           <div>
-            <label className="label-tag text-[10px] text-muted-foreground block mb-1">SLUG (solo lectura)</label>
+            <label className="label-tag text-xs text-muted-foreground block mb-1">SLUG (solo lectura)</label>
             <p className="text-sm text-muted-foreground bg-muted px-3 py-2">{product?.slug}</p>
           </div>
 
           {/* Nombre */}
           <div>
-            <label className="label-tag text-[10px] text-muted-foreground block mb-1">NOMBRE *</label>
+            <label className="label-tag text-xs text-muted-foreground block mb-1">NOMBRE *</label>
             <input
               value={form.name}
               onChange={(e) => setField("name", e.target.value)}
@@ -220,7 +217,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
 
           {/* Descripción */}
           <div>
-            <label className="label-tag text-[10px] text-muted-foreground block mb-1">DESCRIPCIÓN</label>
+            <label className="label-tag text-xs text-muted-foreground block mb-1">DESCRIPCIÓN</label>
             <textarea
               value={form.description}
               onChange={(e) => setField("description", e.target.value)}
@@ -231,7 +228,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
 
           {/* Categoría */}
           <div>
-            <label className="label-tag text-[10px] text-muted-foreground block mb-1">CATEGORÍA *</label>
+            <label className="label-tag text-xs text-muted-foreground block mb-1">CATEGORÍA *</label>
             <select
               value={form.category}
               onChange={(e) => setField("category", e.target.value)}
@@ -246,7 +243,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
           {/* Precios */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="label-tag text-[10px] text-muted-foreground block mb-1">PRECIO VENTA *</label>
+              <label className="label-tag text-xs text-muted-foreground block mb-1">PRECIO VENTA *</label>
               <input
                 type="number"
                 min="0"
@@ -256,7 +253,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
               />
             </div>
             <div>
-              <label className="label-tag text-[10px] text-muted-foreground block mb-1">PRECIO COSTO *</label>
+              <label className="label-tag text-xs text-muted-foreground block mb-1">PRECIO COSTO *</label>
               <input
                 type="number"
                 min="0"
@@ -269,13 +266,10 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
 
           {/* Dimensiones del paquete */}
           <div>
-            <label className="label-tag text-[10px] text-muted-foreground block mb-2">
-              DIMENSIONES DEL PAQUETE
-              <span className="ml-1 font-normal normal-case">(para cotización de envío)</span>
-            </label>
+            <label className="label-tag text-xs text-muted-foreground block mb-2">DIMENSIONES DEL PAQUETE (OPCIONAL)</label>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="label-tag text-[9px] text-muted-foreground block mb-1">PESO (g)</label>
+                <label className="label-tag text-xs text-muted-foreground block mb-1">PESO (g)</label>
                 <input
                   type="number"
                   min="0"
@@ -287,7 +281,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
                 />
               </div>
               <div>
-                <label className="label-tag text-[9px] text-muted-foreground block mb-1">LARGO (cm)</label>
+                <label className="label-tag text-xs text-muted-foreground block mb-1">LARGO (cm)</label>
                 <input
                   type="number"
                   min="0"
@@ -299,7 +293,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
                 />
               </div>
               <div>
-                <label className="label-tag text-[9px] text-muted-foreground block mb-1">ANCHO (cm)</label>
+                <label className="label-tag text-xs text-muted-foreground block mb-1">ANCHO (cm)</label>
                 <input
                   type="number"
                   min="0"
@@ -311,7 +305,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
                 />
               </div>
               <div>
-                <label className="label-tag text-[9px] text-muted-foreground block mb-1">ALTO (cm)</label>
+                <label className="label-tag text-xs text-muted-foreground block mb-1">ALTO (cm)</label>
                 <input
                   type="number"
                   min="0"
@@ -323,19 +317,19 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
                 />
               </div>
             </div>
-            <p className="text-[10px] text-muted-foreground mt-1.5">
-              Si quedan vacíos se usa el valor por defecto al cotizar el envío.
+            <p className="text-xs text-muted-foreground mt-1.5">
+              Es solo para tu control: el envío se cobra una vez por pedido, no por peso.
             </p>
           </div>
 
           {/* Stock — simple si 1 color "Único", con tabs si multi-color */}
           {!isMultiColor ? (
             <div>
-              <label className="label-tag text-[10px] text-muted-foreground block mb-2">STOCK POR TALLE</label>
+              <label className="label-tag text-xs text-muted-foreground block mb-2">STOCK POR TALLE</label>
               <div className="grid grid-cols-3 gap-2">
-                {getFormSizes(form.category).map((size) => (
+                {sizes.map((size) => (
                   <div key={size}>
-                    <label className="label-tag text-[9px] text-muted-foreground block mb-1">{size}</label>
+                    <label className="label-tag text-xs text-muted-foreground block mb-1">{size}</label>
                     <input
                       type="number"
                       min="0"
@@ -353,7 +347,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
             </div>
           ) : (
             <div>
-              <label className="label-tag text-[10px] text-muted-foreground block mb-2">STOCK POR COLOR Y TALLE</label>
+              <label className="label-tag text-xs text-muted-foreground block mb-2">STOCK POR COLOR Y TALLE</label>
               {/* Tabs de colores */}
               <div className="flex gap-1 mb-3 flex-wrap">
                 {form.color_variants.map((cv, idx) => (
@@ -361,7 +355,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
                     key={cv.name}
                     type="button"
                     onClick={() => setActiveColorTab(idx)}
-                    className={`label-tag text-[10px] px-3 py-1 border transition-colors ${
+                    className={`label-tag text-xs px-3 py-1 border transition-colors ${
                       activeColorTab === idx
                         ? "bg-brand-green text-brand-cream border-brand-green"
                         : "border-border hover:border-brand-green"
@@ -375,11 +369,11 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
               {/* Stock del color activo */}
               {form.color_variants[activeColorTab] && (
                 <div className="grid grid-cols-3 gap-2">
-                  {getFormSizes(form.category).map((size) => {
+                  {sizes.map((size) => {
                     const cv = form.color_variants[activeColorTab];
                     return (
                       <div key={size}>
-                        <label className="label-tag text-[9px] text-muted-foreground block mb-1">{size}</label>
+                        <label className="label-tag text-xs text-muted-foreground block mb-1">{size}</label>
                         <input
                           type="number"
                           min="0"
@@ -406,7 +400,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
               {/* Fotos del color activo (readonly) */}
               {form.color_variants[activeColorTab]?.images.length > 0 && (
                 <div className="mt-3">
-                  <p className="label-tag text-[9px] text-muted-foreground mb-2">
+                  <p className="label-tag text-xs text-muted-foreground mb-2">
                     FOTOS ({form.color_variants[activeColorTab].images.length})
                   </p>
                   <div className="flex gap-2 flex-wrap">
@@ -430,9 +424,24 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
             </div>
           )}
 
+          <div className="flex gap-2">
+            <input
+              value={newSize}
+              onChange={(e) => setNewSize(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addSize(); } }}
+              maxLength={10}
+              placeholder="Otro talle, ej: 37"
+              aria-label="Agregar otro talle"
+              className="min-w-0 flex-1 border border-border bg-background px-3 py-2 text-sm outline-none focus:border-brand-green"
+            />
+            <button type="button" onClick={addSize} className="label-tag border border-border px-4 text-xs transition-colors hover:border-brand-green">
+              AGREGAR TALLE
+            </button>
+          </div>
+
           {/* Tags */}
           <div>
-            <label className="label-tag text-[10px] text-muted-foreground block mb-1">TAGS (separados por coma)</label>
+            <label className="label-tag text-xs text-muted-foreground block mb-1">TAGS (separados por coma)</label>
             <input
               value={form.tags}
               onChange={(e) => setField("tags", e.target.value)}
@@ -443,7 +452,7 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
 
           {/* Publicado */}
           <div className="flex items-center justify-between py-2">
-            <label className="label-tag text-[10px] text-muted-foreground">PUBLICADO</label>
+            <label className="label-tag text-xs text-muted-foreground">PUBLICADO</label>
             <button
               type="button"
               onClick={() => setField("is_published", !form.is_published)}
@@ -471,14 +480,14 @@ export default function EditProductSheet({ product, open, onOpenChange, onSaved 
           <button
             onClick={() => onOpenChange(false)}
             disabled={saving}
-            className="label-tag text-[11px] px-5 py-2 border border-border hover:bg-muted transition-colors disabled:opacity-50"
+            className="label-tag text-xs px-5 py-2 border border-border hover:bg-muted transition-colors disabled:opacity-50"
           >
             CANCELAR
           </button>
           <button
             onClick={handleSave}
             disabled={saving}
-            className="label-tag text-[11px] px-5 py-2 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors disabled:opacity-50"
+            className="label-tag text-xs px-5 py-2 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors disabled:opacity-50"
           >
             {saving ? "GUARDANDO..." : "GUARDAR CAMBIOS"}
           </button>

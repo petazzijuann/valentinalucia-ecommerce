@@ -1,12 +1,13 @@
+import type { Metadata } from "next";
 import AdminSidebar from "@/components/admin/AdminSidebar";
+
+export const metadata: Metadata = { title: "Panel", robots: { index: false, follow: false } };
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className="min-h-screen bg-background lg:flex">
       <AdminSidebar />
-      <main className="flex-1 overflow-auto">
-        <div className="p-6 lg:p-8">{children}</div>
-      </main>
+      <main className="min-w-0 flex-1 p-4 pt-6 sm:p-6 lg:p-8">{children}</main>
     </div>
   );
 }

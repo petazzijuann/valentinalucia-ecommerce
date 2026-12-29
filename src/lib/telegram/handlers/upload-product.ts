@@ -1,9 +1,10 @@
 import type { Context } from "telegraf";
 import slugify from "slugify";
 import { prisma } from "@/lib/prisma/client";
-import { uploadToCloudinary } from "@/lib/cloudinary/upload";
-import { getSession, setSession, clearSession } from "../state";
-import { formatARS } from "@/lib/utils";
+import { getSession, setSession, clearSession, claimSession } from "../state";
+import { TX_OPTIONS } from "@/lib/orders/fulfill";
+import { isMultiColor } from "@/lib/stock";
+import { formatARS, normalizeText, parsePrice } from "@/lib/utils";
 import { withLetterSizes } from "@/lib/sizes";
 import type { ColorVariant } from "@/types";
 
@@ -104,108 +105,6 @@ export async function handleNuevo(ctx: Context) {
   );
 }
 
-// ── Foto recibida ────────────────────────────────────────────
-export async function handlePhoto(ctx: Context) {
-  const chatId  = ctx.from!.id.toString();
-  const session = await getSession(chatId);
-
-  const msg    = ctx.message as { photo?: Array<{ file_id: string }> };
-  if (!msg?.photo?.length) return;
-
-  const fileId = msg.photo[msg.photo.length - 1].file_id;
-
-  // Estado: fotos iniciales del producto (acumula varias, sigue en este estado)
-  if (session.state === "upload_waiting_photo") {
-    const waiting = await ctx.reply("⏳ Subiendo foto...");
-    try {
-      const fileLink      = await ctx.telegram.getFileLink(fileId);
-      const cloudinaryUrl = await uploadToCloudinary(fileLink.toString());
-
-      const currentUrls  = session.uploadData?.photo_urls ?? [];
-      const updatedUrls  = [...currentUrls, cloudinaryUrl];
-
-      await setSession(chatId, {
-        ...session,
-        state: "upload_waiting_photo", // sigue esperando más fotos o el nombre
-        uploadData: {
-          ...session.uploadData,
-          photo_url:  updatedUrls[0],  // compat legacy
-          photo_urls: updatedUrls,
-        },
-      });
-
-      await ctx.telegram.deleteMessage(ctx.chat!.id, waiting.message_id);
-
-      if (updatedUrls.length === 1) {
-        await ctx.reply(
-          `📷 *Foto 1 cargada.*\nPodés enviar más fotos o escribí el *nombre del producto* para continuar.`,
-          { parse_mode: "Markdown" }
-        );
-      } else {
-        await ctx.reply(`📷 Foto ${updatedUrls.length} cargada.`);
-      }
-    } catch {
-      await ctx.telegram.deleteMessage(ctx.chat!.id, waiting.message_id);
-      await ctx.reply("❌ Error subiendo la foto. Intentá de nuevo.");
-    }
-    return;
-  }
-
-  // Estado: acumulando fotos para un color
-  if (session.state === "upload_waiting_color_photos") {
-    const waiting = await ctx.reply("⏳ Subiendo foto...");
-    try {
-      const fileLink      = await ctx.telegram.getFileLink(fileId);
-      const cloudinaryUrl = await uploadToCloudinary(fileLink.toString());
-
-      const currentPhotos = session.uploadData?.current_photos ?? [];
-      const updatedPhotos = [...currentPhotos, cloudinaryUrl];
-
-      await setSession(chatId, {
-        ...session,
-        uploadData: { ...session.uploadData, current_photos: updatedPhotos },
-      });
-
-      await ctx.telegram.deleteMessage(ctx.chat!.id, waiting.message_id);
-      await ctx.reply(
-        `📷 Foto ${updatedPhotos.length} recibida. Seguí enviando o escribí *LISTO*.`,
-        { parse_mode: "Markdown" }
-      );
-    } catch {
-      await ctx.telegram.deleteMessage(ctx.chat!.id, waiting.message_id);
-      await ctx.reply("❌ Error subiendo la foto. Intentá de nuevo.");
-    }
-    return;
-  }
-
-  // Estado: acumulando fotos para /addcolor
-  if (session.state === "addcolor_waiting_photos") {
-    const waiting = await ctx.reply("⏳ Subiendo foto...");
-    try {
-      const fileLink      = await ctx.telegram.getFileLink(fileId);
-      const cloudinaryUrl = await uploadToCloudinary(fileLink.toString());
-
-      const currentPhotos = session.addColorData?.photos ?? [];
-      const updatedPhotos = [...currentPhotos, cloudinaryUrl];
-
-      await setSession(chatId, {
-        ...session,
-        addColorData: { ...session.addColorData, photos: updatedPhotos },
-      });
-
-      await ctx.telegram.deleteMessage(ctx.chat!.id, waiting.message_id);
-      await ctx.reply(
-        `📷 Foto ${updatedPhotos.length} recibida. Seguí enviando o escribí *LISTO*.`,
-        { parse_mode: "Markdown" }
-      );
-    } catch {
-      await ctx.telegram.deleteMessage(ctx.chat!.id, waiting.message_id);
-      await ctx.reply("❌ Error subiendo la foto. Intentá de nuevo.");
-    }
-    return;
-  }
-}
-
 // ── Texto: ruteado por estado ────────────────────────────────
 export async function handleText(ctx: Context) {
   const chatId  = ctx.from!.id.toString();
@@ -245,6 +144,10 @@ export async function handleText(ctx: Context) {
     // ── Nombre del color ────────────────────────────────────
     case "upload_waiting_color_name": {
       const colorName     = text.toLowerCase().trim();
+      if ((session.uploadData?.color_variants ?? []).some((v) => normalizeText(v.name) === normalizeText(colorName))) {
+        await ctx.reply("❌ Ese color ya lo cargaste. Escribí otro nombre.");
+        break;
+      }
       // Mantener current_photos existentes (para primer color con foto inicial pre-cargada)
       const existingPhotos = session.uploadData?.current_photos ?? [];
       await setSession(chatId, {
@@ -355,8 +258,8 @@ export async function handleText(ctx: Context) {
     }
 
     case "upload_waiting_price_sale": {
-      const price = parseFloat(text.replace(/[^\d.]/g, ""));
-      if (isNaN(price) || price <= 0) {
+      const price = parsePrice(text);
+      if (!price) {
         await ctx.reply("❌ Precio inválido. Enviá un número, ej: 25000");
         break;
       }
@@ -370,8 +273,8 @@ export async function handleText(ctx: Context) {
     }
 
     case "upload_waiting_price_cost": {
-      const cost = parseFloat(text.replace(/[^\d.]/g, ""));
-      if (isNaN(cost) || cost <= 0) {
+      const cost = parsePrice(text);
+      if (!cost) {
         await ctx.reply("❌ Precio inválido. Enviá un número, ej: 12000");
         break;
       }
@@ -439,8 +342,7 @@ export async function handleText(ctx: Context) {
         : 0;
 
       const colorVariants = d.color_variants ?? [];
-      const hasColors     = colorVariants.length > 1 ||
-        (colorVariants.length === 1 && colorVariants[0].name !== "Único");
+      const hasColors     = isMultiColor(colorVariants);
 
       let preview = `*Vista previa del producto:*\n\n📌 *${d.name}*\n🏷 Categoría: ${d.category}\n`;
 
@@ -568,7 +470,7 @@ export async function handleCallback(ctx: Context) {
     if (session.state !== "upload_confirming") return;
     const d = session.uploadData!;
 
-    const baseSlug = slugify(d.name!, { lower: true, strict: true });
+    const baseSlug = slugify(d.name!, { lower: true, strict: true }) || "prenda";
     let slug = baseSlug;
     let suffix = 2;
     while (await prisma.product.findUnique({ where: { slug } })) {
@@ -577,16 +479,16 @@ export async function handleCallback(ctx: Context) {
     }
 
     const colorVariants = d.color_variants ?? [];
-    const hasColors     = colorVariants.length > 1 ||
-      (colorVariants.length === 1 && colorVariants[0].name !== "Único");
+    const hasColors     = isMultiColor(colorVariants);
 
     // Imágenes: del primer color (multi-color) o todas las fotos iniciales (un solo color)
     const singleColorImages = d.photo_urls?.length ? d.photo_urls : (d.photo_url ? [d.photo_url] : []);
     const legacyImages = hasColors ? (colorVariants[0]?.images ?? singleColorImages) : singleColorImages;
     const legacyStock  = hasColors ? (colorVariants[0]?.stock  ?? d.stock ?? {}) : (d.stock ?? {});
 
-    const product = await prisma.product.create({
-      data: {
+    const product = await prisma.$transaction(async (tx) => {
+      if (!(await claimSession(tx, chatId, "upload_confirming"))) return null;
+      return tx.product.create({ data: {
         name:           d.name!,
         slug,
         description:    d.description!,
@@ -599,10 +501,10 @@ export async function handleCallback(ctx: Context) {
         color_variants: JSON.parse(JSON.stringify(colorVariants)),
         weight_g:       d.weight_g ?? null,
         is_published:   false,
-      },
-    });
+      } });
+    }, TX_OPTIONS);
+    if (!product) return;
 
-    await clearSession(chatId);
     await ctx.reply(
       `✅ *Producto creado*\n\n` +
       `ID: \`${product.id.slice(0, 8)}\`\n` +

@@ -60,23 +60,23 @@ export default function SalesChart({ data }: { data: DataPoint[] }) {
       <AreaChart data={formatted} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
         <defs>
           <linearGradient id="gradRevenue" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%"  stopColor="#1b3022" stopOpacity={0.7} />
-            <stop offset="95%" stopColor="#1b3022" stopOpacity={0.05} />
+            <stop offset="5%"  stopColor="#860016" stopOpacity={0.7} />
+            <stop offset="95%" stopColor="#860016" stopOpacity={0.05} />
           </linearGradient>
           <linearGradient id="gradProfit" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%"  stopColor="#2d4a35" stopOpacity={0.7} />
-            <stop offset="95%" stopColor="#2d4a35" stopOpacity={0.05} />
+            <stop offset="5%"  stopColor="#c4607c" stopOpacity={0.7} />
+            <stop offset="95%" stopColor="#c4607c" stopOpacity={0.05} />
           </linearGradient>
         </defs>
-        <CartesianGrid strokeDasharray="3 3" stroke="#d4d4cc" strokeOpacity={0.4} />
+        <CartesianGrid strokeDasharray="3 3" stroke="#f4b8c3" strokeOpacity={0.4} />
         <XAxis
           dataKey="date"
-          tick={{ fontSize: 10, fill: "#737370" }}
+          tick={{ fontSize: 12, fill: "#75636a" }}
           tickLine={false}
           axisLine={false}
         />
         <YAxis
-          tick={{ fontSize: 10, fill: "#737370" }}
+          tick={{ fontSize: 12, fill: "#75636a" }}
           tickFormatter={(v: number) =>
             v >= 1000 ? `$${(v / 1000).toFixed(0)}k` : `$${v}`
           }
@@ -88,14 +88,14 @@ export default function SalesChart({ data }: { data: DataPoint[] }) {
         <Area
           type="monotone"
           dataKey="revenue"
-          stroke="#1b3022"
+          stroke="#860016"
           strokeWidth={2}
           fill="url(#gradRevenue)"
         />
         <Area
           type="monotone"
           dataKey="profit"
-          stroke="#2d4a35"
+          stroke="#c4607c"
           strokeWidth={2}
           fill="url(#gradProfit)"
         />

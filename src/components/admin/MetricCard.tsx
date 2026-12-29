@@ -15,13 +15,13 @@ export default function MetricCard({ label, value, format, sub, negative }: Prop
   else display = String(value);
 
   return (
-    <div className="bg-card border border-border p-6">
-      <p className="label-tag text-[10px] text-muted-foreground mb-3">{label}</p>
-      <p className={`font-bebas text-4xl tracking-wide leading-none ${negative ? "text-red-500" : ""}`}>
+    <div className="bg-card border border-border p-4 sm:p-6">
+      <p className="label-tag text-xs text-muted-foreground mb-3">{label}</p>
+      <p className={`text-2xl font-medium leading-none tabular-nums sm:text-3xl ${negative ? "text-red-500" : ""}`}>
         {display}
       </p>
       {sub && (
-        <p className="label-tag text-[10px] text-muted-foreground mt-2">{sub}</p>
+        <p className="label-tag text-xs text-muted-foreground mt-2">{sub}</p>
       )}
     </div>
   );

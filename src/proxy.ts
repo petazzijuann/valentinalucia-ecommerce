@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { isAllowedAdmin } from "@/lib/auth/allowlist";
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const isAdminRoute =
     request.nextUrl.pathname.startsWith("/admin") ||
     request.nextUrl.pathname.startsWith("/api/admin");
@@ -34,12 +35,13 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
+  if (!user || !isAllowedAdmin(user.email)) {
     if (request.nextUrl.pathname.startsWith("/api/admin")) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("redirectTo", request.nextUrl.pathname);
+    if (user) loginUrl.searchParams.set("error", "sin-permiso");
     return NextResponse.redirect(loginUrl);
   }
 

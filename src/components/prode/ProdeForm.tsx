@@ -100,7 +100,7 @@ export default function ProdeForm({
       <div className="flex flex-col gap-10">
         {groups.map(([group, gms]) => (
           <section key={group}>
-            <h2 className="font-bebas text-2xl text-brand-green tracking-widest mb-4 border-b border-border pb-2">
+            <h2 className="font-display text-2xl text-brand-green tracking-widest mb-4 border-b border-border pb-2">
               GRUPO {group}
             </h2>
             <div className="flex flex-col divide-y divide-border">

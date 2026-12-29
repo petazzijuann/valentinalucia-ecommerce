@@ -1,167 +1,87 @@
 "use client";
 
-import { useRef, useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useGSAP } from "@gsap/react";
-import { gsap } from "@/lib/gsap";
-import type { ProductCategory } from "@/types";
-import { LETTER_SIZES } from "@/lib/sizes";
+import { shopHref, CATEGORIES, type ShopFilters } from "@/lib/site";
+import { sizeLabel } from "@/lib/sizes";
+import type { FilterOption } from "@/lib/catalog";
 
-const CATEGORIES: { value: ProductCategory | "todos"; label: string }[] = [
-  { value: "todos",      label: "TODOS" },
-  { value: "remeras",    label: "REMERAS" },
-  { value: "pantalones", label: "PANTALONES" },
-  { value: "buzos",      label: "BUZOS" },
-  { value: "vestidos",   label: "VESTIDOS" },
-  { value: "accesorios", label: "ACCESORIOS" },
-];
+/** Categorías, talles y orden. Solo ofrece lo que hoy tiene stock. */
+export default function FiltrosBarra({ filters, options }: { filters: ShopFilters; options: FilterOption[] }) {
+  const router = useRouter();
+  const { categoria, talle, orden } = filters;
+  const find   = (value?: string) => options.find((o) => o.category === (value ?? "todos"));
+  const sizes  = find(categoria)?.sizes ?? [];
+  const tabs   = [
+    { value: undefined, label: "Todo" },
+    ...CATEGORIES.filter((c) => c.value === categoria || find(c.value)),
+  ];
 
-const SIZES = LETTER_SIZES;
+  // Un talle que no existe en la otra categoría se saca solo.
+  const categoryHref = (value?: string) =>
+    shopHref({ ...filters, categoria: value, talle: talle && find(value)?.sizes.includes(talle) ? talle : undefined });
 
-interface Props {
-  categoria?: string;
-  talle?: string;
-  q?: string;
-}
-
-export default function FiltrosBarra({ categoria, talle, q }: Props) {
-  const barRef     = useRef<HTMLDivElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const router     = useRouter();
-  const [isSticky, setIsSticky] = useState(false);
-  const reduced    = useRef(false);
-
-  // Detect sticky state via IntersectionObserver
-  useEffect(() => {
-    reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    const sentinel = sentinelRef.current;
-    if (!sentinel) return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => setIsSticky(!entry.isIntersecting),
-      { threshold: 0 }
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, []);
-
-  // Stagger animation on mount
-  const containerRef = useRef<HTMLDivElement>(null);
-  useGSAP(
-    () => {
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-      gsap.from(".cat-filter", {
-        x: -20,
-        opacity: 0,
-        duration: 0.5,
-        stagger: 0.06,
-        ease: "power2.out",
-      });
-
-      gsap.from(".size-filter", {
-        x: -20,
-        opacity: 0,
-        duration: 0.5,
-        stagger: 0.06,
-        ease: "power2.out",
-        delay: 0.1 + CATEGORIES.length * 0.06,
-      });
-    },
-    { scope: containerRef }
-  );
-
-  function navigate(href: string) {
-    if (reduced.current) {
-      router.push(href);
-      return;
-    }
-    gsap.to(".tienda-card", {
-      opacity: 0,
-      duration: 0.2,
-      ease: "power1.in",
-      onComplete: () => router.push(href),
-    });
-  }
-
-  function catHref(value: string) {
-    const params = new URLSearchParams();
-    if (value !== "todos") params.set("categoria", value);
-    if (talle) params.set("talle", talle);
-    if (q) params.set("q", q);
-    const qs = params.toString();
-    return qs ? `/tienda?${qs}` : "/tienda";
-  }
-
-  function sizeHref(size?: string) {
-    const params = new URLSearchParams();
-    if (categoria && categoria !== "todos") params.set("categoria", categoria);
-    if (size) params.set("talle", size);
-    if (q) params.set("q", q);
-    const qs = params.toString();
-    return qs ? `/tienda?${qs}` : "/tienda";
-  }
+  const chip = (on: boolean) =>
+    `flex h-11 shrink-0 items-center justify-center rounded-full border px-4 transition-colors ${
+      on ? "border-brand-green bg-brand-green text-brand-cream" : "border-border bg-white hover:border-brand-green"
+    }`;
 
   return (
     <>
-      {/* sentinel — invisible div that triggers sticky detection */}
-      <div ref={sentinelRef} className="h-px" />
-
-      <div
-        ref={barRef}
-        className={`sticky top-16 z-40 bg-background/95 backdrop-blur-sm transition-shadow duration-200 -mx-4 px-4 sm:mx-0 sm:px-0 ${
-          isSticky ? "shadow-[0_1px_0_0_var(--border)]" : ""
-        }`}
-      >
-        <div ref={containerRef} className="py-3 flex flex-col gap-2">
-          {/* categorías */}
-          <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1 scrollbar-none">
-            {CATEGORIES.map(({ value, label }) => {
-              const isActive = value === "todos" ? !categoria || categoria === "todos" : categoria === value;
-              return (
-                <button
-                  key={value}
-                  onClick={() => navigate(catHref(value))}
-                  className={`cat-filter label-tag px-4 py-2 border transition-colors shrink-0 ${
-                    isActive
-                      ? "bg-brand-green text-brand-cream border-brand-green"
-                      : "border-border hover:border-brand-green"
+      <nav aria-label="Categorías" className="sticky top-[72px] z-30 -mx-4 border-b border-border bg-background px-4 sm:-mx-6 sm:px-6 lg:top-[84px] lg:-mx-10 lg:px-10">
+        <ul className="-mb-px flex gap-6 overflow-x-auto scrollbar-none md:gap-8">
+          {tabs.map((t) => {
+            const on = categoria === t.value;
+            return (
+              <li key={t.label} className="shrink-0">
+                <Link
+                  href={categoryHref(t.value)}
+                  scroll={false}
+                  aria-current={on ? "page" : undefined}
+                  className={`block border-b-2 py-3.5 text-lg transition-colors ${
+                    on ? "border-brand-green text-brand-green" : "border-transparent text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {label}
-                </button>
+                  {t.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      <div className="mt-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        {sizes.length > 0 ? (
+          <div role="group" aria-label="Talles" className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 scrollbar-none sm:mx-0 sm:px-0">
+            <span className="shrink-0 pr-1">Tu talle</span>
+            {sizes.map((size) => {
+              const on = talle === size;
+              return (
+                <Link
+                  key={size}
+                  href={shopHref({ ...filters, talle: on ? undefined : size })}
+                  scroll={false}
+                  aria-label={`Talle ${sizeLabel(size)}${on ? ", quitar filtro" : ""}`}
+                  className={`${chip(on)} min-w-11 px-3.5`}
+                >
+                  {sizeLabel(size)}
+                </Link>
               );
             })}
           </div>
-
-          {/* talles */}
-          <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1 scrollbar-none">
-            <button
-              onClick={() => navigate(sizeHref())}
-              className={`size-filter label-tag px-3 py-1.5 border text-xs transition-colors shrink-0 ${
-                !talle
-                  ? "bg-brand-green text-brand-cream border-brand-green"
-                  : "border-border hover:border-brand-green"
-              }`}
-            >
-              TODOS
-            </button>
-            {SIZES.map((size) => (
-              <button
-                key={size}
-                onClick={() => navigate(sizeHref(size))}
-                className={`size-filter label-tag px-3 py-1.5 border text-xs transition-colors shrink-0 ${
-                  talle === size
-                    ? "bg-brand-green text-brand-cream border-brand-green"
-                    : "border-border hover:border-brand-green"
-                }`}
-              >
-                {size}
-              </button>
-            ))}
-          </div>
-        </div>
+        ) : <span />}
+        <label className="flex shrink-0 items-center gap-2.5">
+          <span>Ordenar por</span>
+          <select
+            value={orden ?? ""}
+            onChange={(e) => router.push(shopHref({ ...filters, orden: e.target.value || undefined }), { scroll: false })}
+            className="h-11 flex-1 rounded-full border border-border bg-white px-4 focus:border-brand-green focus:outline-none md:flex-none"
+          >
+            <option value="">Lo último que entró</option>
+            <option value="precio-asc">Menor precio</option>
+            <option value="precio-desc">Mayor precio</option>
+          </select>
+        </label>
       </div>
     </>
   );

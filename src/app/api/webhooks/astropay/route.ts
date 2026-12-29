@@ -31,13 +31,15 @@ export async function POST(request: NextRequest) {
   }
 
   if (paymentId) {
-    await prisma.order.update({
+    await prisma.order.updateMany({
       where: { id: orderId },
-      data: { astropay_payment_id: paymentId },
+      data:  { astropay_payment_id: paymentId },
     });
   }
 
-  await fulfillOrder(orderId, "astropay");
+  // Si el pedido ya estaba confirmado o no existe, no hace nada.
+  const confirmed = await fulfillOrder(orderId, "astropay");
+  if (!confirmed) console.warn("AstroPay: aviso de pago sin pedido pendiente", orderId);
 
   return NextResponse.json({ received: true });
 }

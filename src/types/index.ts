@@ -93,6 +93,7 @@ export interface CouponPublic {
   type:            CouponType;
   value:           number | null;
   discount_amount: number;
+  min_purchase:    number | null;
 }
 
 export interface CouponAdmin {
@@ -157,6 +158,8 @@ export interface DashboardMetrics {
     stock: StockMap;
     total_units: number;
   }>;
+  /** Productos publicados que se quedaron sin unidades. */
+  sold_out: string[];
   sales_by_day: Array<{
     date: string;
     revenue: number;
@@ -195,5 +198,17 @@ export interface CartItem {
   color: string | null;
   price: number;
   quantity: number;
-  weight_g: number | null;
+  /** Unidades en stock la última vez que se consultó. 0 = agotado. */
+  max?: number;
+}
+
+/** Respuesta de /api/orders cuando no se pudo crear el pedido. */
+export interface OrderErrorBody {
+  error: "rate_limit" | "invalid_request" | "shipping" | "address" | "unavailable" | "stock" | "coupon" | "total_changed" | "server";
+  message: string;
+  product_id?: string;
+  size?: string;
+  color?: string | null;
+  available?: number;
+  prices?: Record<string, number>;
 }

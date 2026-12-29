@@ -1,5 +1,6 @@
 "use client";
 
+import { adminFetcher } from "@/lib/admin/fetcher";
 import useSWR from "swr";
 
 interface Subscriber {
@@ -8,7 +9,7 @@ interface Subscriber {
   created_at: string;
 }
 
-const fetcher = (url: string) => fetch(url).then((r) => r.json() as Promise<Subscriber[]>);
+const fetcher = adminFetcher<Subscriber[]>;
 
 export default function SubscribersTable() {
   const { data: subscribers, isLoading } = useSWR<Subscriber[]>(
@@ -20,12 +21,11 @@ export default function SubscribersTable() {
     <div className="space-y-6">
       <div className="flex items-end justify-between gap-4">
         <div>
-          <p className="label-tag text-muted-foreground text-[10px] mb-1">LISTA</p>
-          <h1 className="font-bebas text-5xl">SUSCRIPTORES</h1>
+          <h1 className="font-display text-4xl">Suscriptores</h1>
         </div>
         <button
           onClick={() => window.open("/api/admin/subscribers?format=csv", "_blank")}
-          className="label-tag text-[11px] px-6 py-3 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors shrink-0"
+          className="label-tag text-xs px-6 py-3 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors shrink-0"
         >
           EXPORTAR CSV
         </button>
@@ -35,8 +35,8 @@ export default function SubscribersTable() {
         <table className="w-full text-sm">
           <thead className="border-b border-border">
             <tr>
-              <th className="label-tag text-[10px] text-muted-foreground text-left px-4 py-3">EMAIL</th>
-              <th className="label-tag text-[10px] text-muted-foreground text-left px-4 py-3">FECHA</th>
+              <th className="label-tag text-xs text-muted-foreground text-left px-4 py-3">EMAIL</th>
+              <th className="label-tag text-xs text-muted-foreground text-left px-4 py-3">FECHA</th>
             </tr>
           </thead>
           <tbody>
@@ -59,6 +59,7 @@ export default function SubscribersTable() {
                   <td className="px-4 py-3">{s.email}</td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {new Date(s.created_at).toLocaleDateString("es-AR", {
+                      timeZone: "America/Argentina/Buenos_Aires",
                       day: "2-digit", month: "2-digit", year: "numeric",
                     })}
                   </td>

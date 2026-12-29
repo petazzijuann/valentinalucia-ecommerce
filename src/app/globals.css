@@ -16,7 +16,7 @@
   --success:     #27ae60;
 
   /* shadcn semantic tokens → paleta VALENTINA LUCIA */
-  --background:          #fafafa;
+  --background:          #fffbfb;
   --foreground:          #0a0a0a;
   --card:                #ffffff;
   --card-foreground:     #0a0a0a;
@@ -27,14 +27,14 @@
   --secondary:           #ffdee3;
   --secondary-foreground:#860016;
   --muted:               #fff5f7;
-  --muted-foreground:    #737370;
+  --muted-foreground:    #75636a;
   --accent:              #9e0019;
   --accent-foreground:   #ffdee3;
   --destructive:         #c0392b;
   --border:              #f4b8c3;
   --input:               #f4b8c3;
   --ring:                #860016;
-  --radius:              0rem;
+  --radius:              0.5rem;
 
   /* charts */
   --chart-1: #860016;
@@ -57,8 +57,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans:        var(--font-inter);
-  --font-heading:     var(--font-bebas);
+  --font-sans:        var(--font-jost);
+  --font-heading:     var(--font-bodoni);
   --font-mono:        monospace;
 
   /* brand colors como utilidades Tailwind */
@@ -116,12 +116,21 @@
     @apply bg-background text-foreground font-sans antialiased;
   }
   h1, h2, h3, h4, h5, h6 {
-    font-family: var(--font-bebas), serif;
-    letter-spacing: 0.02em;
-    text-transform: uppercase;
+    font-family: var(--font-bodoni), "Bodoni MT", Didot, serif;
+    font-weight: 500;
   }
-  button {
-    border-radius: 0 !important;
+  button, [role="button"], select, summary {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--brand-green);
+    outline-offset: 3px;
+  }
+  .on-vino :focus-visible {
+    outline-color: var(--brand-cream);
   }
 }
 
@@ -136,29 +145,60 @@
   to   { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes reveal {
+  from { clip-path: inset(0 0 100% 0); }
+  to   { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes settle {
+  from { transform: scale(1.08); }
+  to   { transform: scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-\[fadeSlideLeft\], .animate-\[fadeSlideUp\] {
-    animation: none !important;
-    opacity: 1 !important;
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ── Botones y campos de la tienda ─────────────────────────────────── */
+@layer components {
+  .btn {
+    @apply inline-flex min-h-12 items-center justify-center gap-2.5 rounded-full px-7 py-3 text-center text-base font-medium leading-tight transition-colors duration-200 disabled:opacity-50;
+  }
+  .btn-vino {
+    @apply bg-brand-green text-brand-cream hover:bg-green-dark;
+  }
+  .btn-rosa {
+    @apply bg-brand-cream text-brand-green hover:bg-white;
+  }
+  .btn-linea {
+    @apply border border-brand-green text-brand-green hover:bg-brand-green hover:text-brand-cream;
+  }
+  .link-linea {
+    @apply underline decoration-brand-green/35 decoration-1 underline-offset-[6px] transition-colors hover:decoration-brand-green;
+  }
+  .campo {
+    @apply w-full rounded-lg border border-border bg-white px-4 py-3 text-base transition-colors placeholder:text-muted-foreground/60 focus:border-brand-green focus:outline-none;
   }
 }
 
 @layer utilities {
-  .font-bebas {
-    font-family: var(--font-bebas), serif;
-  }
-  .font-inter {
-    font-family: var(--font-inter), sans-serif;
+  .font-display {
+    font-family: var(--font-bodoni), "Bodoni MT", Didot, serif;
   }
   .label-tag {
-    font-family: var(--font-inter), sans-serif;
+    font-family: var(--font-jost), sans-serif;
     font-size: 12px;
     font-weight: 500;
     text-transform: uppercase;
     letter-spacing: 0.1em;
   }
   .price-text {
-    font-family: var(--font-inter), sans-serif;
+    font-family: var(--font-jost), sans-serif;
     font-size: 1.25rem;
     font-weight: 700;
   }

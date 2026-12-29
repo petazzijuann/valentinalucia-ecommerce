@@ -1,5 +1,6 @@
 "use client";
 
+import { adminFetcher } from "@/lib/admin/fetcher";
 import useSWR from "swr";
 import {
   BarChart,
@@ -24,8 +25,9 @@ interface ReportsData {
   byPayment:  Record<string, Bucket>;
 }
 
-const fetcher = (url: string) =>
-  fetch(url).then((r) => r.json() as Promise<ReportsData>);
+const fetcher = adminFetcher<ReportsData>;
+
+const LABELS: Record<string, string> = { online: "Web", offline: "En persona", transfer: "Transferencia web", transferencia: "Transferencia en persona" };
 
 interface TooltipProps {
   active?: boolean;
@@ -50,23 +52,23 @@ function ChartTooltip({ active, payload, label }: TooltipProps) {
 function StatRow({ label, bucket }: { label: string; bucket: Bucket }) {
   const margin =
     bucket.revenue > 0
-      ? Math.round(((bucket.revenue - (bucket.revenue - bucket.profit)) / bucket.revenue) * 100)
+      ? Math.round((bucket.profit / bucket.revenue) * 100)
       : 0;
   return (
-    <div className="flex items-center justify-between py-3 border-b border-border last:border-0">
-      <span className="label-tag text-[11px] capitalize">{label}</span>
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-3 border-b border-border last:border-0">
+      <span className="label-tag text-xs capitalize">{label}</span>
       <div className="flex gap-6 text-sm">
         <span className="text-muted-foreground">{bucket.units} u.</span>
         <span>{formatARS(bucket.revenue)}</span>
         <span className="text-green-600">{formatARS(bucket.profit)}</span>
-        <span className="label-tag text-[10px] text-muted-foreground">{margin}%</span>
+        <span className="label-tag text-xs text-muted-foreground">{margin}%</span>
       </div>
     </div>
   );
 }
 
 export default function ReportsClient() {
-  const { data, isLoading } = useSWR<ReportsData>("/api/admin/reports", fetcher);
+  const { data, error, isLoading } = useSWR<ReportsData>("/api/admin/reports", fetcher);
 
   const categoryData = data
     ? Object.entries(data.byCategory).map(([name, v]) => ({ name, ...v }))
@@ -75,10 +77,11 @@ export default function ReportsClient() {
   return (
     <div className="space-y-8">
       <div>
-        <p className="label-tag text-muted-foreground text-[10px] mb-1">ANÁLISIS</p>
-        <h1 className="font-bebas text-5xl">REPORTES</h1>
+        <h1 className="font-display text-4xl">Reportes</h1>
         <p className="text-sm text-muted-foreground mt-1">Datos del mes en curso.</p>
       </div>
+
+      {error && <p role="alert" className="text-sm text-red-600">{error.message}</p>}
 
       {isLoading ? (
         <div className="space-y-4">
@@ -90,7 +93,7 @@ export default function ReportsClient() {
         <>
           {/* Revenue by category — bar chart */}
           <div className="bg-card border border-border p-6">
-            <p className="label-tag text-[10px] text-muted-foreground mb-6">
+            <p className="label-tag text-xs text-muted-foreground mb-6">
               INGRESOS POR CATEGORÍA
             </p>
             {categoryData.length === 0 ? (
@@ -103,18 +106,18 @@ export default function ReportsClient() {
                 >
                   <CartesianGrid
                     strokeDasharray="3 3"
-                    stroke="#d4d4cc"
+                    stroke="#f4b8c3"
                     strokeOpacity={0.4}
                     vertical={false}
                   />
                   <XAxis
                     dataKey="name"
-                    tick={{ fontSize: 10, fill: "#737370" }}
+                    tick={{ fontSize: 12, fill: "#75636a" }}
                     tickLine={false}
                     axisLine={false}
                   />
                   <YAxis
-                    tick={{ fontSize: 10, fill: "#737370" }}
+                    tick={{ fontSize: 12, fill: "#75636a" }}
                     tickFormatter={(v: number) =>
                       v >= 1000 ? `$${(v / 1000).toFixed(0)}k` : `$${v}`
                     }
@@ -123,8 +126,8 @@ export default function ReportsClient() {
                     width={48}
                   />
                   <Tooltip content={<ChartTooltip />} />
-                  <Bar dataKey="revenue" fill="#1b3022" maxBarSize={48} />
-                  <Bar dataKey="profit"  fill="#2d4a35" maxBarSize={48} />
+                  <Bar dataKey="revenue" fill="#860016" maxBarSize={48} />
+                  <Bar dataKey="profit"  fill="#c4607c" maxBarSize={48} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -132,21 +135,21 @@ export default function ReportsClient() {
 
           {/* Channel breakdown */}
           <div className="bg-card border border-border p-6">
-            <p className="label-tag text-[10px] text-muted-foreground mb-4">
+            <p className="label-tag text-xs text-muted-foreground mb-4">
               VENTAS POR CANAL
             </p>
             {Object.entries(data.byChannel).map(([key, bucket]) => (
-              <StatRow key={key} label={key} bucket={bucket} />
+              <StatRow key={key} label={LABELS[key] ?? key} bucket={bucket} />
             ))}
           </div>
 
           {/* Payment breakdown */}
           <div className="bg-card border border-border p-6">
-            <p className="label-tag text-[10px] text-muted-foreground mb-4">
+            <p className="label-tag text-xs text-muted-foreground mb-4">
               VENTAS POR MÉTODO DE PAGO
             </p>
             {Object.entries(data.byPayment).map(([key, bucket]) => (
-              <StatRow key={key} label={key} bucket={bucket} />
+              <StatRow key={key} label={LABELS[key] ?? key} bucket={bucket} />
             ))}
           </div>
         </>

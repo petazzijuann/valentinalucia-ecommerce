@@ -1,130 +1,98 @@
 "use client";
 
-import { useEffect } from "react";
-import { X, Trash2, ShoppingBag } from "lucide-react";
-import Link from "next/link";
+import { useEffect, useRef } from "react";
 import Image from "next/image";
+import Link from "next/link";
+import { X } from "lucide-react";
 import { useCartStore } from "@/store/cart";
+import { cloudinaryLoader } from "@/lib/cloudinary/loader";
+import { variantText } from "@/lib/sizes";
 import { formatARS } from "@/lib/utils";
+import QuantityStepper from "@/components/checkout/QuantityStepper";
 
 export default function CartDrawer() {
-  const { items, isOpen, closeCart, removeItem, updateQuantity, totalPrice } =
-    useCartStore();
+  const { items, isOpen, closeCart, removeItem, updateQuantity } = useCartStore();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const subtotal = items.reduce((n, i) => n + i.price * i.quantity, 0);
 
   useEffect(() => {
-    document.body.style.overflow = isOpen ? "hidden" : "";
-    return () => { document.body.style.overflow = ""; };
-  }, [isOpen]);
+    if (!isOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    document.body.style.overflow = "hidden";
+    closeRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeCart(); };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKey);
+      previous?.focus?.({ preventScroll: true });
+    };
+  }, [isOpen, closeCart]);
 
   return (
     <>
-      {/* Overlay */}
-      {isOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 z-40"
-          onClick={closeCart}
-        />
-      )}
-
-      {/* Drawer */}
       <div
-        className={`fixed top-0 right-0 h-full w-full sm:max-w-sm bg-white z-50 flex flex-col shadow-2xl transition-transform duration-300 ${
-          isOpen ? "translate-x-0" : "translate-x-full pointer-events-none"
+        aria-hidden
+        onClick={closeCart}
+        className={`fixed inset-0 z-50 bg-green-dark/50 transition-opacity duration-300 ${isOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      />
+
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Carrito"
+        inert={!isOpen}
+        className={`fixed right-0 top-0 z-50 flex h-dvh w-full flex-col bg-background transition-[transform,visibility] duration-[400ms] ease-[cubic-bezier(.22,1,.36,1)] sm:max-w-[440px] ${
+          isOpen ? "visible translate-x-0 shadow-2xl" : "invisible translate-x-full"
         }`}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-border">
-          <p className="font-bebas text-2xl tracking-widest">
-            CARRITO
-            {items.length > 0 && (
-              <span className="font-inter text-sm font-normal text-muted-foreground ml-2">
-                ({items.length} {items.length === 1 ? "producto" : "productos"})
-              </span>
-            )}
-          </p>
-          <button
-            onClick={closeCart}
-            className="p-1 hover:opacity-60 transition-opacity"
-            aria-label="Cerrar carrito"
-          >
-            <X size={22} />
+        <div className="flex items-center justify-between px-5 pb-3 pt-5 sm:px-7">
+          <p className="font-display text-3xl text-brand-green">Tu carrito</p>
+          <button ref={closeRef} type="button" onClick={closeCart} aria-label="Cerrar carrito" className="-mr-2 p-2">
+            <X size={24} strokeWidth={1.5} />
           </button>
         </div>
 
-        {/* Items */}
-        <div className="flex-1 overflow-y-auto px-6 py-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain px-5 pb-5 sm:px-7">
           {items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full gap-4 text-muted-foreground">
-              <ShoppingBag size={48} strokeWidth={1} />
-              <p className="label-tag">TU CARRITO ESTÁ VACÍO</p>
+            <div className="flex h-full flex-col items-center justify-center gap-6 pb-16 text-center">
+              <p className="text-lg">Todavía no agregaste nada.</p>
+              <Link href="/tienda" onClick={closeCart} className="btn btn-vino">Ver la tienda</Link>
             </div>
           ) : (
-            <ul className="flex flex-col gap-6">
+            <ul className="divide-y divide-border">
               {items.map((item) => (
-                <li key={`${item.product_id}-${item.size}-${item.color ?? ""}`} className="flex gap-4">
-                  {/* Imagen */}
-                  <div className="w-20 h-24 bg-muted shrink-0 relative overflow-hidden">
-                    {item.image ? (
-                      <Image
-                        src={item.image}
-                        alt={item.name}
-                        fill
-                        className="object-cover"
-                        sizes="80px"
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-muted" />
-                    )}
-                  </div>
-
-                  {/* Info */}
-                  <div className="flex-1 flex flex-col justify-between">
-                    <div>
-                      <p className="font-medium text-sm leading-tight">{item.name}</p>
-                      <p className="label-tag text-muted-foreground mt-1">
-                        {item.size === "ÚNICO" ? "Talle único" : `Talle ${item.size}`}
-                        {item.color && item.color !== "Único" && (
-                          <> · Color: {item.color.toUpperCase()}</>
-                        )}
-                      </p>
+                <li key={`${item.product_id}-${item.size}-${item.color ?? ""}`} className="flex gap-4 py-5">
+                  <Link href={`/producto/${item.slug}`} onClick={closeCart} className="relative h-32 w-24 shrink-0 overflow-hidden rounded bg-muted">
+                    {item.image && <Image src={item.image} alt={item.name} fill loader={cloudinaryLoader} sizes="96px" className="object-cover" />}
+                  </Link>
+                  <div className="flex min-w-0 flex-1 flex-col justify-between">
+                    <div className="leading-snug">
+                      <div className="flex justify-between gap-3">
+                        <p className="min-w-0">{item.name}</p>
+                        <p className="shrink-0 tabular-nums">{formatARS(item.price * item.quantity)}</p>
+                      </div>
+                      <p className="text-sm text-muted-foreground">{variantText(item.size, item.color)}</p>
+                      {item.max === 1 && <p className="text-sm text-brand-green">Es la última unidad</p>}
                     </div>
-
-                    <div className="flex items-center justify-between">
-                      {/* Cantidad */}
-                      <div className="flex items-center border border-border">
-                        <button
-                          onClick={() =>
-                            updateQuantity(item.product_id, item.size, item.color ?? null, item.quantity - 1)
-                          }
-                          className="px-3 py-1 text-sm hover:bg-muted transition-colors"
-                        >
-                          −
-                        </button>
-                        <span className="px-3 py-1 text-sm border-x border-border">
-                          {item.quantity}
-                        </span>
-                        <button
-                          onClick={() =>
-                            updateQuantity(item.product_id, item.size, item.color ?? null, item.quantity + 1)
-                          }
-                          className="px-3 py-1 text-sm hover:bg-muted transition-colors"
-                        >
-                          +
-                        </button>
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        <p className="price-text text-base">
-                          {formatARS(item.price * item.quantity)}
-                        </p>
-                        <button
-                          onClick={() => removeItem(item.product_id, item.size, item.color ?? null)}
-                          className="text-muted-foreground hover:text-red-600 transition-colors"
-                          aria-label="Eliminar"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
+                    <div className="flex items-center justify-between gap-3">
+                      {item.max === 1 || item.max === 0 ? <span /> : (
+                        <QuantityStepper
+                          size="sm"
+                          value={item.quantity}
+                          max={item.max}
+                          label={`Cantidad de ${item.name}`}
+                          onChange={(q) => updateQuantity(item.product_id, item.size, item.color, q)}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.product_id, item.size, item.color)}
+                        aria-label={`Sacar ${item.name} del carrito`}
+                        className="link-linea py-2 text-sm text-muted-foreground"
+                      >
+                        Sacar
+                      </button>
                     </div>
                   </div>
                 </li>
@@ -133,20 +101,15 @@ export default function CartDrawer() {
           )}
         </div>
 
-        {/* Footer */}
         {items.length > 0 && (
-          <div className="px-6 py-6 border-t border-border">
-            <div className="flex items-center justify-between mb-4">
-              <p className="label-tag">TOTAL</p>
-              <p className="price-text text-xl">{formatARS(totalPrice())}</p>
+          <div className="border-t border-border bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-5 sm:px-7">
+            <div className="flex items-baseline justify-between text-xl font-medium">
+              <p>Subtotal</p>
+              <p className="tabular-nums">{formatARS(subtotal)}</p>
             </div>
-            <Link
-              href="/carrito"
-              onClick={closeCart}
-              className="block w-full bg-brand-green text-brand-cream text-center py-4 font-bold tracking-widest text-sm hover:bg-green-mid transition-colors"
-            >
-              VER CARRITO Y PAGAR
-            </Link>
+            <p className="mb-4 mt-1 text-sm text-muted-foreground">El envío lo elegís en el próximo paso. Retirar en Rosario es gratis.</p>
+            <Link href="/checkout" onClick={closeCart} className="btn btn-vino w-full">Finalizar compra</Link>
+            <Link href="/carrito" onClick={closeCart} className="mt-1 block py-3 text-center">Ver el carrito completo</Link>
           </div>
         )}
       </div>

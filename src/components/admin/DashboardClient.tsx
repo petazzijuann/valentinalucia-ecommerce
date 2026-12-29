@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { adminFetcher } from "@/lib/admin/fetcher";
 import useSWR from "swr";
 import type { DashboardMetrics } from "@/types";
 import { formatARS } from "@/lib/utils";
@@ -18,7 +19,7 @@ const PERIODS: { key: Period; label: string }[] = [
   { key: "all",   label: "TODO" },
 ];
 
-const fetcher = (url: string) => fetch(url).then((r) => r.json() as Promise<DashboardMetrics>);
+const fetcher = adminFetcher<DashboardMetrics>;
 
 function SkeletonCard() {
   return <div className="bg-muted h-28 animate-pulse" />;
@@ -26,7 +27,7 @@ function SkeletonCard() {
 
 export default function DashboardClient() {
   const [period, setPeriod] = useState<Period>("month");
-  const { data, isLoading } = useSWR<DashboardMetrics>(
+  const { data, error, isLoading } = useSWR<DashboardMetrics>(
     `/api/admin/dashboard?period=${period}`,
     fetcher
   );
@@ -34,12 +35,12 @@ export default function DashboardClient() {
   return (
     <div className="space-y-8">
       {/* Period selector */}
-      <div className="flex gap-1">
+      <div className="flex flex-wrap gap-1">
         {PERIODS.map(({ key, label }) => (
           <button
             key={key}
             onClick={() => setPeriod(key)}
-            className={`label-tag text-[11px] px-4 py-2 transition-colors ${
+            className={`label-tag text-xs px-4 py-2 transition-colors ${
               period === key
                 ? "bg-brand-green text-brand-cream"
                 : "border border-border text-muted-foreground hover:border-brand-green hover:text-foreground"
@@ -49,6 +50,8 @@ export default function DashboardClient() {
           </button>
         ))}
       </div>
+
+      {error && <p role="alert" className="text-sm text-red-600">{error.message}</p>}
 
       {/* Metric cards */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
@@ -72,26 +75,26 @@ export default function DashboardClient() {
               format="currency"
               sub={`Valor venta: ${formatARS(data.stock_value_sale)}`}
             />
-            <MetricCard label="CMV"             value={data.cogs}             format="currency" />
+            <MetricCard label="COSTO DE LO VENDIDO" value={data.cogs}             format="currency" />
           </>
         ) : null}
       </div>
 
       {/* Sales chart */}
       {!isLoading && data && (
-        <div className="bg-card border border-border p-6">
-          <p className="label-tag text-[10px] text-muted-foreground mb-6">
+        <div className="bg-card border border-border p-4 sm:p-6">
+          <p className="label-tag text-xs text-muted-foreground mb-6">
             INGRESOS VS GANANCIA
           </p>
           <SalesChart data={data.sales_by_day} />
-          <div className="flex gap-6 mt-4">
+          <div className="flex gap-4 sm:p-6 mt-4">
             <div className="flex items-center gap-2">
               <div className="w-3 h-0.5 bg-brand-green" />
-              <span className="label-tag text-[10px] text-muted-foreground">INGRESOS</span>
+              <span className="label-tag text-xs text-muted-foreground">INGRESOS</span>
             </div>
             <div className="flex items-center gap-2">
-              <div className="w-3 h-0.5 bg-green-mid" />
-              <span className="label-tag text-[10px] text-muted-foreground">GANANCIA</span>
+              <div className="w-3 h-0.5 bg-[#c4607c]" />
+              <span className="label-tag text-xs text-muted-foreground">GANANCIA</span>
             </div>
           </div>
         </div>
@@ -99,9 +102,9 @@ export default function DashboardClient() {
 
       {/* Bottom grid */}
       {!isLoading && data && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:p-6">
           <TopProductsTable products={data.top_products} />
-          <LowStockAlert    items={data.low_stock} />
+          <LowStockAlert    items={data.low_stock} soldOut={data.sold_out} />
         </div>
       )}
     </div>

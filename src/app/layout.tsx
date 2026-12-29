@@ -1,49 +1,53 @@
-import type { Metadata } from "next";
-import { Bebas_Neue, Inter } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Bodoni_Moda, Jost } from "next/font/google";
+import { SITE_URL } from "@/lib/site";
 import "./globals.css";
 
-const bebasNeue = Bebas_Neue({
-  weight: "400",
-  variable: "--font-bebas",
+// Títulos: serif de moda con itálica, en la línea del "LUCIA" del logo.
+const bodoni = Bodoni_Moda({
+  variable: "--font-bodoni",
   subsets: ["latin"],
+  style: ["normal", "italic"],
+  axes: ["opsz"],
+  display: "swap",
 });
 
-const inter = Inter({
-  variable: "--font-inter",
+const jost = Jost({
+  variable: "--font-jost",
   subsets: ["latin"],
   display: "swap",
 });
 
-const BASE = process.env.NEXT_PUBLIC_BASE_URL ?? "https://valentinalucia.com.ar";
+const TITLE = "Valentina Lucia | Ropa de mujer en Rosario, envíos a todo el país";
+const DESCRIPTION =
+  "Remeras, pantalones, buzos, vestidos y accesorios de mujer. Comprá online con envío a todo el país o retirá gratis en Rosario.";
+const SHARE_IMAGE = {
+  url: "/publicidades/carrusel/imagen-4.jpeg", width: 1060, height: 1484,
+  alt: "Look de Valentina Lucia: sweater bordó, camisa celeste y pantalón gris",
+};
 
 export const metadata: Metadata = {
-  title: {
-    template: "%s | VALENTINA LUCIA",
-    default:  "VALENTINA LUCIA — Indumentaria Urbano-Elegante",
-  },
-  description:
-    "Tienda de indumentaria urbano-elegante argentina. Remeras, pantalones, buzos y accesorios.",
-  keywords:    ["VALENTINA LUCIA", "indumentaria argentina", "ropa urbana", "streetwear", "moda argentina"],
-  authors:     [{ name: "VALENTINA LUCIA" }],
-  metadataBase: new URL(BASE),
+  metadataBase: new URL(SITE_URL),
+  title: { template: "%s | Valentina Lucia", default: TITLE },
+  description: DESCRIPTION,
+  applicationName: "Valentina Lucia",
   openGraph: {
-    siteName: "VALENTINA LUCIA",
+    siteName: "Valentina Lucia",
     type:     "website",
     locale:   "es_AR",
+    title:    TITLE,
+    description: DESCRIPTION,
+    images:   [SHARE_IMAGE],
   },
-  twitter: {
-    card: "summary_large_image",
-  },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION, images: [SHARE_IMAGE.url] },
   robots: { index: true, follow: true },
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = { themeColor: "#860016" };
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="es" className={`${bebasNeue.variable} ${inter.variable}`}>
+    <html lang="es-AR" className={`${bodoni.variable} ${jost.variable}`}>
       <body className="min-h-screen bg-background text-foreground antialiased">
         {children}
       </body>

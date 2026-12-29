@@ -1,8 +1,12 @@
 import type { Context } from "telegraf";
-import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma/client";
-import { uploadToCloudinary } from "@/lib/cloudinary/upload";
-import { getSession, setSession, clearSession } from "../state";
+import { getSession, setSession, clearSession, claimSession } from "../state";
+import { searchProducts } from "../search";
+import { invalidateCatalog } from "@/lib/catalog";
+import { lockProducts, TX_OPTIONS } from "@/lib/orders/fulfill";
+import { normalizeStock } from "@/lib/orders/stock-ops";
+import { isMultiColor } from "@/lib/stock";
+import { normalizeText } from "@/lib/utils";
 import { parseStock } from "./upload-product";
 import { withLetterSizes } from "@/lib/sizes";
 import type { ColorVariant } from "@/types";
@@ -30,11 +34,7 @@ export async function handleAddColorText(ctx: Context) {
   switch (session.state) {
 
     case "addcolor_waiting_search": {
-      const matches = await prisma.product.findMany({
-        where: { name: { contains: text, mode: "insensitive" } },
-        select: { id: true, name: true },
-        take: 8,
-      });
+      const matches = await searchProducts(text);
 
       if (matches.length === 0) {
         await ctx.reply("❌ No encontré productos con ese nombre. Intentá de nuevo:");
@@ -52,8 +52,33 @@ export async function handleAddColorText(ctx: Context) {
       break;
     }
 
+    case "addcolor_waiting_original": {
+      const originalName = text.toLowerCase().trim();
+      if (!originalName) break;
+      await setSession(chatId, {
+        ...session,
+        state: "addcolor_waiting_name",
+        addColorData: { ...session.addColorData, original_name: originalName },
+      });
+      await ctx.reply("Perfecto. ¿Y cómo se llama el color nuevo?");
+      break;
+    }
+
     case "addcolor_waiting_name": {
       const colorName = text.toLowerCase().trim();
+      if (!colorName) break;
+      const product = await prisma.product.findUnique({
+        where:  { id: session.addColorData!.product_id! },
+        select: { color_variants: true },
+      });
+      const taken = [
+        session.addColorData?.original_name,
+        ...((product?.color_variants as ColorVariant[] | null) ?? []).map((v) => v.name),
+      ];
+      if (taken.some((name) => name && normalizeText(name) === normalizeText(colorName))) {
+        await ctx.reply("❌ Ese color ya está cargado. Escribí otro.\nPara sumarle fotos usá /addphotos; el stock se cambia en el panel.");
+        break;
+      }
       await setSession(chatId, {
         ...session,
         state: "addcolor_waiting_photos",
@@ -134,20 +159,24 @@ export async function handleAddColorCallback(ctx: Context) {
     const productId = data.replace("addcolor:product:", "");
     const product   = await prisma.product.findUnique({
       where:  { id: productId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, color_variants: true },
     });
     if (!product) {
       await ctx.reply("❌ Producto no encontrado.");
       return;
     }
 
+    // Con un solo color cargado hay que ponerle nombre: si no, al agregar otro,
+    // las fotos y el stock que ya tenía dejaban de verse en la tienda.
+    const multi = isMultiColor(product.color_variants as ColorVariant[] | null);
     await setSession(chatId, {
-      ...session,
-      state: "addcolor_waiting_name",
+      state: multi ? "addcolor_waiting_name" : "addcolor_waiting_original",
       addColorData: { product_id: product.id, product_name: product.name },
     });
     await ctx.reply(
-      `Producto: *${product.name}*\n\n¿Cómo se llama el nuevo color?`,
+      `Producto: *${product.name}*\n\n` + (multi
+        ? "¿Cómo se llama el nuevo color?"
+        : "Hoy tiene un solo color. ¿De qué color es el que ya está cargado? (ej: negro)"),
       { parse_mode: "Markdown" }
     );
     return;
@@ -158,36 +187,43 @@ export async function handleAddColorCallback(ctx: Context) {
     if (session.state !== "addcolor_confirming") return;
     const ad = session.addColorData!;
 
-    const existing = await prisma.product.findUnique({
-      where:  { id: ad.product_id! },
-      select: { color_variants: true, slug: true, category: true },
-    });
-    if (!existing) {
-      await ctx.reply("❌ Producto no encontrado.");
-      return;
-    }
+    const total = await prisma.$transaction(async (tx) => {
+      if (!(await claimSession(tx, chatId, "addcolor_confirming"))) return null;
+      await lockProducts(tx, [ad.product_id!]);
+      const product = await tx.product.findUnique({
+        where:  { id: ad.product_id! },
+        select: { stock: true, images: true, color_variants: true, category: true },
+      });
+      if (!product) return 0;
 
-    const newVariant: ColorVariant = {
-      name:   ad.color_name!,
-      images: ad.photos ?? [],
-      stock:  withLetterSizes(ad.stock!, existing.category),
-    };
+      const current = (product.color_variants as ColorVariant[] | null) ?? [];
+      const stock   = product.stock as Record<string, number>;
+      const kept: ColorVariant[] = isMultiColor(current)
+        ? current
+        : [{ name: ad.original_name ?? "original", images: product.images, stock }];
 
-    const existingVariants = (existing.color_variants as ColorVariant[] | null) ?? [];
-    const updatedVariants  = [...existingVariants, newVariant];
+      const next = normalizeStock({
+        stock,
+        color_variants: [...kept, {
+          name:   ad.color_name!,
+          images: ad.photos ?? [],
+          stock:  withLetterSizes(ad.stock!, product.category),
+        }],
+      });
+      await tx.product.update({
+        where: { id: ad.product_id! },
+        data:  { stock: next.stock, color_variants: next.color_variants as unknown as object[] },
+      });
+      return next.color_variants.length;
+    }, TX_OPTIONS);
 
-    await prisma.product.update({
-      where: { id: ad.product_id! },
-      data:  { color_variants: JSON.parse(JSON.stringify(updatedVariants)) },
-    });
+    if (total === null) return;
+    if (total === 0) { await ctx.reply("❌ Producto no encontrado."); return; }
+    invalidateCatalog();
 
-    revalidatePath(`/producto/${existing.slug}`);
-    revalidatePath("/tienda");
-
-    await clearSession(chatId);
     await ctx.reply(
-      `✅ Color *${newVariant.name.toUpperCase()}* agregado a "${ad.product_name}".\n\n` +
-      `El producto ahora tiene ${updatedVariants.length} color${updatedVariants.length === 1 ? "" : "es"}.`,
+      `✅ Color *${ad.color_name!.toUpperCase()}* agregado a "${ad.product_name}".\n\n` +
+      `El producto ahora tiene ${total} colores.`,
       { parse_mode: "Markdown" }
     );
     return;
@@ -198,46 +234,5 @@ export async function handleAddColorCallback(ctx: Context) {
     await clearSession(chatId);
     await ctx.reply("❌ Cancelado.");
     return;
-  }
-}
-
-// ── Fotos para /addcolor — se maneja en handlePhoto de bot.ts ─
-// El handler de fotos en upload-product.ts ya cubre addcolor_waiting_photos
-// porque bot.ts despacha bot.on("photo", handlePhoto) globalmente.
-// handlePhoto en upload-product.ts verifica session.state === "addcolor_waiting_photos"
-// Aquí solo necesitamos el upload via Cloudinary que ya está en handlePhoto.
-// Exportamos un helper para que bot.ts lo use si necesita redirigir.
-export async function handleAddColorPhoto(ctx: Context) {
-  const chatId  = ctx.from!.id.toString();
-  const session = await getSession(chatId);
-
-  if (session.state !== "addcolor_waiting_photos") return;
-
-  const msg    = ctx.message as { photo?: Array<{ file_id: string }> };
-  if (!msg?.photo?.length) return;
-
-  const fileId = msg.photo[msg.photo.length - 1].file_id;
-  const waiting = await ctx.reply("⏳ Subiendo foto...");
-
-  try {
-    const fileLink      = await ctx.telegram.getFileLink(fileId);
-    const cloudinaryUrl = await uploadToCloudinary(fileLink.toString());
-
-    const currentPhotos = session.addColorData?.photos ?? [];
-    const updatedPhotos = [...currentPhotos, cloudinaryUrl];
-
-    await setSession(chatId, {
-      ...session,
-      addColorData: { ...session.addColorData, photos: updatedPhotos },
-    });
-
-    await ctx.telegram.deleteMessage(ctx.chat!.id, waiting.message_id);
-    await ctx.reply(
-      `📷 Foto ${updatedPhotos.length} recibida. Seguí enviando o escribí *LISTO*.`,
-      { parse_mode: "Markdown" }
-    );
-  } catch {
-    await ctx.telegram.deleteMessage(ctx.chat!.id, waiting.message_id);
-    await ctx.reply("❌ Error subiendo la foto. Intentá de nuevo.");
   }
 }

@@ -41,21 +41,21 @@ export default function DeleteConfirmDialog({
 
       {/* Dialog */}
       <div className="relative z-10 bg-card border border-border w-full max-w-md mx-4 p-6 shadow-xl">
-        <h2 className="font-bebas text-2xl mb-2">{title}</h2>
+        <h2 className="font-display text-2xl mb-2">{title}</h2>
         <p className="text-sm text-muted-foreground mb-6">{description}</p>
 
         <div className="flex justify-end gap-3">
           <button
             onClick={() => onOpenChange(false)}
             disabled={loading}
-            className="label-tag text-[11px] px-5 py-2 border border-border hover:bg-muted transition-colors disabled:opacity-50"
+            className="label-tag text-xs px-5 py-2 border border-border hover:bg-muted transition-colors disabled:opacity-50"
           >
             CANCELAR
           </button>
           <button
             onClick={onConfirm}
             disabled={loading}
-            className="label-tag text-[11px] px-5 py-2 bg-red-600 text-white hover:opacity-90 transition-opacity disabled:opacity-50"
+            className="label-tag text-xs px-5 py-2 bg-red-600 text-white hover:opacity-90 transition-opacity disabled:opacity-50"
           >
             {loading ? "ELIMINANDO..." : "ELIMINAR"}
           </button>

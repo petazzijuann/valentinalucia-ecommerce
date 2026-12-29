@@ -1,15 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma/client";
 import { requireAdmin } from "@/lib/auth/admin";
+import { invalidateCatalog } from "@/lib/catalog";
+import { normalizeStock } from "@/lib/orders/stock-ops";
+import type { ColorVariant, StockMap } from "@/types";
 
-const stockSchema = z.record(z.string(), z.number().min(0));
+const stockSchema = z.record(z.string(), z.number().int("El stock tiene que ser un número entero").min(0));
 
 const colorVariantSchema = z.object({
   name:   z.string(),
   images: z.array(z.string()),
-  stock:  z.record(z.string(), z.number().min(0)),
+  stock:  z.record(z.string(), z.number().int("El stock tiene que ser un número entero").min(0)),
 });
 
 const putSchema = z.object({
@@ -26,6 +28,8 @@ const putSchema = z.object({
   length_cm:      z.number().int().positive().nullable().optional().default(null),
   width_cm:       z.number().int().positive().nullable().optional().default(null),
   height_cm:      z.number().int().positive().nullable().optional().default(null),
+  // Cuándo se había guardado el producto que se abrió para editar.
+  updated_at:     z.string().optional(),
 });
 
 export async function PATCH(
@@ -36,21 +40,20 @@ export async function PATCH(
   if (denied) return denied;
 
   const { id } = await params;
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
 
-  if (typeof body.is_published !== "boolean") {
+  if (typeof body?.is_published !== "boolean") {
     return NextResponse.json({ error: "is_published requerido" }, { status: 400 });
   }
 
-  const product = await prisma.product.update({
+  const updated = await prisma.product.updateMany({
     where: { id },
-    data: { is_published: body.is_published },
+    data:  { is_published: body.is_published },
   });
+  if (updated.count === 0) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
+  invalidateCatalog();
 
-  revalidatePath(`/producto/${product.slug}`);
-  revalidatePath("/tienda");
-
-  return NextResponse.json({ id: product.id, is_published: product.is_published });
+  return NextResponse.json({ id, is_published: body.is_published });
 }
 
 export async function PUT(
@@ -71,31 +74,40 @@ export async function PUT(
   const existing = await prisma.product.findUnique({ where: { id } });
   if (!existing) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
 
-  const updated = await prisma.product.update({
-    where: { id },
+  const { stock, color_variants } = normalizeStock({
+    stock:          parsed.data.stock as StockMap,
+    color_variants: parsed.data.color_variants ?? ((existing.color_variants ?? []) as unknown as ColorVariant[]),
+  });
+
+  // Solo se guarda si nadie lo tocó desde que se abrió el formulario: si en el
+  // medio entró una venta, guardar pisaría el stock con el número viejo.
+  const saved = await prisma.product.updateMany({
+    where: { id, updated_at: parsed.data.updated_at ? new Date(parsed.data.updated_at) : existing.updated_at },
     data: {
       name:           parsed.data.name,
       description:    parsed.data.description,
       category:       parsed.data.category,
       price_sale:     parsed.data.price_sale,
       price_cost:     parsed.data.price_cost,
-      stock:          parsed.data.stock as Record<string, number>,
+      stock,
+      color_variants: color_variants as unknown as object[],
       tags:           parsed.data.tags,
       is_published:   parsed.data.is_published,
       weight_g:       parsed.data.weight_g  ?? null,
       length_cm:      parsed.data.length_cm ?? null,
       width_cm:       parsed.data.width_cm  ?? null,
       height_cm:      parsed.data.height_cm ?? null,
-      ...(parsed.data.color_variants !== undefined && {
-        color_variants: parsed.data.color_variants,
-      }),
     },
   });
+  if (saved.count === 0) {
+    return NextResponse.json(
+      { error: "Este producto cambió mientras lo editabas (puede ser una venta). Cerralo y abrilo de nuevo para ver el stock actual." },
+      { status: 409 }
+    );
+  }
+  invalidateCatalog();
 
-  revalidatePath(`/producto/${updated.slug}`);
-  revalidatePath("/tienda");
-
-  return NextResponse.json({ ...updated, price_sale: Number(updated.price_sale), price_cost: Number(updated.price_cost) });
+  return NextResponse.json({ ok: true });
 }
 
 export async function DELETE(
@@ -119,5 +131,6 @@ export async function DELETE(
   }
 
   await prisma.product.delete({ where: { id } });
+  invalidateCatalog();
   return NextResponse.json({ ok: true });
 }

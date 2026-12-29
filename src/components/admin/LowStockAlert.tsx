@@ -1,50 +1,36 @@
 import type { DashboardMetrics } from "@/types";
+import { sizeLabel } from "@/lib/sizes";
 
-type Item = DashboardMetrics["low_stock"][number];
-
-export default function LowStockAlert({ items }: { items: Item[] }) {
+export default function LowStockAlert({ items, soldOut }: { items: DashboardMetrics["low_stock"]; soldOut: string[] }) {
   return (
-    <div className="bg-card border border-border p-6">
-      <div className="flex items-center gap-2 mb-4">
-        <p className="label-tag text-[10px] text-muted-foreground">STOCK BAJO</p>
-        {items.length > 0 && (
-          <span className="label-tag text-[10px] bg-red-600 text-white px-1.5 py-0.5">
-            {items.length}
-          </span>
-        )}
-      </div>
+    <div className="border border-border bg-card p-6">
+      <p className="label-tag mb-1 text-xs text-muted-foreground">QUEDA POCO STOCK</p>
+      <p className="mb-4 text-sm text-muted-foreground">Prendas publicadas con 1 o 2 unidades en total.</p>
 
       {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Stock saludable en todos los productos.
-        </p>
+        <p className="text-sm">Ninguna por ahora.</p>
       ) : (
-        <ul className="space-y-4">
+        <ul className="max-h-80 divide-y divide-border overflow-y-auto">
           {items.map((item) => (
-            <li key={item.name} className="border-b border-border pb-4 last:border-0 last:pb-0">
-              <div className="flex items-baseline justify-between gap-2 mb-2">
-                <span className="font-medium text-sm truncate">{item.name}</span>
-                <span className="label-tag text-[10px] text-muted-foreground shrink-0">
-                  {item.total_units} u. total
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {Object.entries(item.stock).map(([size, qty]) => (
-                  <span
-                    key={size}
-                    className={`label-tag text-[10px] px-2 py-0.5 ${
-                      qty <= 3
-                        ? "bg-red-600/10 text-red-600"
-                        : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {size}: {qty}
-                  </span>
-                ))}
-              </div>
+            <li key={item.name} className="flex items-baseline justify-between gap-4 py-2.5 text-sm">
+              <span className="min-w-0">{item.name}</span>
+              <span className="shrink-0 text-muted-foreground">
+                {Object.entries(item.stock).filter(([, q]) => q > 0).map(([size, q]) => `${sizeLabel(size)}: ${q}`).join(" · ")}
+              </span>
             </li>
           ))}
         </ul>
+      )}
+
+      {soldOut.length > 0 && (
+        <details className="mt-4 border-t border-border pt-4 text-sm">
+          <summary className="cursor-pointer">
+            {soldOut.length} {soldOut.length === 1 ? "prenda publicada" : "prendas publicadas"} sin stock (no se ven en la tienda)
+          </summary>
+          <ul className="mt-3 max-h-60 space-y-1 overflow-y-auto text-muted-foreground">
+            {soldOut.map((name, i) => <li key={`${name}-${i}`}>{name}</li>)}
+          </ul>
+        </details>
       )}
     </div>
   );

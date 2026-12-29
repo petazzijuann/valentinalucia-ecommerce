@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/client";
+import { safeCompareSecret } from "@/lib/security";
 import { z } from "zod";
 
 function isAuthorized(req: NextRequest): boolean {
-  const auth = req.headers.get("authorization") ?? "";
-  return auth === `Bearer ${process.env.N8N_SECRET}`;
+  const token = req.headers.get("authorization")?.replace(/^Bearer /, "");
+  return safeCompareSecret(token, process.env.N8N_SECRET);
 }
 
 const schema = z.object({

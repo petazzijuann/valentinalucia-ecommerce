@@ -1,78 +1,91 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Check, Upload } from "lucide-react";
 
-export default function ProofUpload({ orderId }: { orderId: string }) {
-  const [file, setFile]       = useState<File | null>(null);
-  const [status, setStatus]   = useState<"idle" | "uploading" | "done" | "error">("idle");
-  const [errorMsg, setErrorMsg] = useState("");
+const MAX_BYTES = 4 * 1024 * 1024;
+
+/** Las fotos de celular suelen pesar más que el límite: se achican antes de subir. */
+async function shrink(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.size <= 1_500_000) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
+    return blob ? new File([blob], "comprobante.jpg", { type: "image/jpeg" }) : file;
+  } catch {
+    return file; // formato que el navegador no abre (p. ej. HEIC): va tal cual
+  }
+}
+
+export default function ProofUpload({ orderId, uploaded }: { orderId: string; uploaded: boolean }) {
+  const [status, setStatus] = useState<"idle" | "uploading" | "done" | "error">(uploaded ? "done" : "idle");
+  const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const router   = useRouter();
+  const router = useRouter();
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!file) return;
-
+  async function handleFile(original: File | undefined) {
+    if (!original) return;
     setStatus("uploading");
-    setErrorMsg("");
-
+    setError("");
     try {
+      const file = await shrink(original);
+      if (file.size > MAX_BYTES) throw new Error("El archivo pesa más de 4 MB. Probá con una captura de pantalla.");
+
       const formData = new FormData();
       formData.append("file", file);
+      const up = await fetch("/api/upload", { method: "POST", body: formData });
+      const upData = await up.json().catch(() => ({})) as { url?: string; error?: string };
+      if (!up.ok || !upData.url) throw new Error(upData.error ?? "No se pudo subir el archivo. Intentá de nuevo.");
 
-      const uploadRes = await fetch("/api/upload", { method: "POST", body: formData });
-      if (!uploadRes.ok) throw new Error("Error subiendo imagen");
-      const { url } = await uploadRes.json() as { url: string };
-
-      const confirmRes = await fetch(`/api/orders/${orderId}/confirm`, {
+      const res = await fetch(`/api/orders/${orderId}/confirm`, {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ payment_proof_url: url }),
+        body:    JSON.stringify({ payment_proof_url: upData.url }),
       });
-      if (!confirmRes.ok) throw new Error("Error confirmando pedido");
+      if (!res.ok) throw new Error("No se pudo guardar el comprobante. Intentá de nuevo.");
 
       setStatus("done");
       router.refresh();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Error inesperado");
+      setError(err instanceof TypeError ? "Parece que no hay conexión. Intentá de nuevo." : (err as Error).message);
       setStatus("error");
+    } finally {
+      if (inputRef.current) inputRef.current.value = "";
     }
   }
 
-  if (status === "done") return null;
-
   return (
-    <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-3">
-      <p className="font-bebas text-lg tracking-widest">SUBIR COMPROBANTE</p>
-
-      <div
-        onClick={() => inputRef.current?.click()}
-        className="border border-dashed border-green-mid p-4 text-center cursor-pointer hover:border-brand-cream transition-colors"
-      >
-        <p className="text-sm text-cream-dark">
-          {file ? file.name : "Tocá para seleccionar la imagen del comprobante"}
+    <div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*,application/pdf"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label="Archivo del comprobante"
+        onChange={(e) => handleFile(e.target.files?.[0])}
+      />
+      {status === "done" && (
+        <p role="status" className="mb-3 flex items-start gap-2.5">
+          <Check size={20} className="mt-0.5 shrink-0" /> Recibimos tu comprobante. Lo revisamos y te confirmamos.
         </p>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-        />
-      </div>
-
-      {errorMsg && (
-        <p className="label-tag text-red-600 text-[10px]">{errorMsg}</p>
       )}
-
       <button
-        type="submit"
-        disabled={!file || status === "uploading"}
-        className="bg-brand-cream text-brand-green py-3 font-bold tracking-widest text-sm hover:bg-white transition-colors disabled:opacity-40"
+        type="button"
+        disabled={status === "uploading"}
+        onClick={() => inputRef.current?.click()}
+        className={`btn w-full ${status === "done" ? "border border-brand-cream/60 hover:border-brand-cream" : "btn-rosa"}`}
       >
-        {status === "uploading" ? "ENVIANDO..." : "ENVIAR COMPROBANTE"}
+        <Upload size={18} strokeWidth={1.75} />
+        {status === "uploading" ? "Subiendo…" : status === "done" ? "Cambiar comprobante" : "Subir comprobante"}
       </button>
-    </form>
+      {error && <p role="alert" className="mt-3 rounded-lg bg-white px-4 py-3 text-vl-error">{error}</p>}
+    </div>
   );
 }

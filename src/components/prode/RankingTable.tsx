@@ -27,7 +27,7 @@ export default function RankingTable({ players }: { players: RankingRow[] }) {
             <tr key={p.instagram} className={i % 2 === 0 ? "bg-white" : "bg-muted/40"}>
               <td className="px-4 py-3 font-semibold text-muted-foreground">{i + 1}</td>
               <td className="px-4 py-3">@{p.instagram}</td>
-              <td className="px-4 py-3 text-right font-bebas text-lg text-brand-green">
+              <td className="px-4 py-3 text-right font-display text-lg text-brand-green">
                 {p.total_points}
               </td>
             </tr>

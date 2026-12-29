@@ -1,4 +1,7 @@
-﻿-- ═══════════════════════════════════════════════════════════
+-- ⚠️ NO EJECUTAR. Quedó reemplazado por cerrar-acceso-publico.sql: estas
+-- políticas dejan leer todos los pedidos con la clave pública.
+
+-- ═══════════════════════════════════════════════════════════
 -- VALENTINA LUCIA — Políticas RLS
 -- Ejecutar en Supabase SQL Editor una sola vez
 -- ═══════════════════════════════════════════════════════════

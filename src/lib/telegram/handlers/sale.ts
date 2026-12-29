@@ -1,9 +1,14 @@
 import type { Context } from "telegraf";
 import { prisma } from "@/lib/prisma/client";
-import { getSession, setSession, clearSession } from "../state";
-import { formatARS } from "@/lib/utils";
-import type { ColorVariant } from "@/types";
-import { LETTER_SIZES, PANTALON_SIZES } from "@/lib/sizes";
+import { getSession, setSession, clearSession, claimSession, type SaleData } from "../state";
+import { searchProducts } from "../search";
+import { invalidateCatalog } from "@/lib/catalog";
+import { lockProducts, moveStock, TX_OPTIONS } from "@/lib/orders/fulfill";
+import { availableUnits, type StockState } from "@/lib/orders/stock-ops";
+import { getPurchasableColors, sizesInStock, colorHasStock } from "@/lib/stock";
+import { sizeLabel, sortSizes, variantText } from "@/lib/sizes";
+import { formatARS, parsePrice } from "@/lib/utils";
+import type { StockMap } from "@/types";
 
 const PAYMENT_KEYBOARD = {
   inline_keyboard: [
@@ -18,24 +23,25 @@ const PAYMENT_KEYBOARD = {
   ],
 };
 
-/** Retorna true si el producto tiene variantes de color reales (no "Único") */
-function hasRealColors(colorVariants: ColorVariant[]): boolean {
-  return colorVariants.length > 1 ||
-    (colorVariants.length === 1 && colorVariants[0].name.toLowerCase() !== "único");
-}
-
 /** Botones de talle con stock, ordenados (XXS → XXXL) y en filas de 4 */
-function sizeKeyboard(available: [string, number][]) {
-  const order  = [...LETTER_SIZES, ...PANTALON_SIZES] as string[];
-  const rank   = (s: string) => (order.includes(s) ? order.indexOf(s) : order.length);
-  const sorted = [...available].sort(([a], [b]) => rank(a) - rank(b));
-  const buttons = sorted.map(([size, qty]) => ({
-    text: `${size} (${qty})`,
+function sizeKeyboard(stock: StockMap) {
+  const buttons = sortSizes(sizesInStock(stock)).map((size) => ({
+    text: `${sizeLabel(size)} (${stock[size]})`,
     callback_data: `size:${size}`,
   }));
   const rows = [];
   for (let i = 0; i < buttons.length; i += 4) rows.push(buttons.slice(i, i + 4));
   return { inline_keyboard: rows };
+}
+
+/** Unidades que quedan de lo elegido, con la misma cuenta que usa la tienda. */
+async function unitsLeft(d: SaleData | undefined): Promise<number> {
+  if (!d?.product_id || !d.size) return 0;
+  const product = await prisma.product.findUnique({
+    where:  { id: d.product_id },
+    select: { stock: true, color_variants: true },
+  });
+  return product ? availableUnits(product as unknown as StockState, d.size, d.color_name) ?? 0 : 0;
 }
 
 export async function handleVenta(ctx: Context) {
@@ -55,11 +61,7 @@ export async function handleSaleText(ctx: Context) {
 
   switch (session.state) {
     case "sale_waiting_search": {
-      const products = await prisma.product.findMany({
-        where: { name: { contains: text, mode: "insensitive" } },
-        take: 6,
-        select: { id: true, name: true },
-      });
+      const products = await searchProducts(text);
 
       if (products.length === 0) {
         await ctx.reply("❌ No encontré productos con ese nombre. Intentá de nuevo:");
@@ -77,9 +79,16 @@ export async function handleSaleText(ctx: Context) {
     }
 
     case "sale_waiting_quantity": {
-      const qty = parseInt(text);
-      if (isNaN(qty) || qty <= 0) {
-        await ctx.reply("❌ Cantidad inválida. Enviá un número entero positivo:");
+      const qty = /^\d{1,4}$/.test(text) ? Number(text) : 0;
+      if (qty <= 0) {
+        await ctx.reply("❌ Cantidad inválida. Enviá un número, por ejemplo 1:");
+        return;
+      }
+      const left = await unitsLeft(session.saleData);
+      if (qty > left) {
+        await ctx.reply(left === 0
+          ? "❌ Ya no queda stock de ese talle. Empezá de nuevo con /venta."
+          : `❌ Solo ${left === 1 ? "queda 1 unidad" : `quedan ${left} unidades`}. ¿Cuántas vendiste?`);
         return;
       }
       const suggested = session.saleData?.suggested_price ?? 0;
@@ -90,7 +99,7 @@ export async function handleSaleText(ctx: Context) {
       });
       await ctx.reply(
         `📦 Cantidad: ${qty}\n\n` +
-        `💰 ¿Precio de venta?\n` +
+        `💰 ¿A cuánto vendiste cada una?\n` +
         `Precio actual: *${formatARS(suggested)}*\n\n` +
         `Enviá el monto o *ok* para usar el sugerido.`,
         { parse_mode: "Markdown" }
@@ -99,13 +108,8 @@ export async function handleSaleText(ctx: Context) {
     }
 
     case "sale_waiting_price": {
-      let price: number;
-      if (text.toLowerCase() === "ok") {
-        price = session.saleData?.suggested_price ?? 0;
-      } else {
-        price = parseFloat(text.replace(/[^\d.]/g, ""));
-      }
-      if (isNaN(price) || price <= 0) {
+      const price = text.toLowerCase() === "ok" ? session.saleData?.suggested_price : parsePrice(text);
+      if (!price || price <= 0) {
         await ctx.reply(
           "❌ Precio inválido. Enviá un número o *ok* para usar el sugerido.",
           { parse_mode: "Markdown" }
@@ -142,59 +146,35 @@ export async function handleSaleCallback(ctx: Context) {
     });
     if (!product) return;
 
-    const colorVariants = (product.color_variants as ColorVariant[] | null) ?? [];
-    const multiColor    = hasRealColors(colorVariants);
+    const colors     = getPurchasableColors(product);
+    const multiColor = colors[0].name !== null;
+
+    if (!colors.some(colorHasStock)) {
+      await ctx.reply("❌ Este producto no tiene stock disponible.");
+      await clearSession(chatId);
+      return;
+    }
 
     await setSession(chatId, {
-      ...session,
       state: multiColor ? "sale_waiting_color" : "sale_waiting_size",
       saleData: {
         product_id:      product.id,
         product_name:    product.name,
         product_cost:    Number(product.price_cost),
         suggested_price: Number(product.price_sale),
-        color_index:     multiColor ? undefined : -1,
-        color_name:      multiColor ? undefined : null,
+        color_name:      null,
       },
     });
 
-    if (multiColor) {
-      // Mostrar botones de colores disponibles (con stock > 0 en algún talle)
-      const colorButtons = colorVariants
-        .map((cv, idx) => {
-          const hasStock = Object.values(cv.stock).some((q) => q > 0);
-          return hasStock ? [{ text: `🎨 ${cv.name.toUpperCase()}`, callback_data: `salecolor:${idx}` }] : null;
-        })
-        .filter((b): b is NonNullable<typeof b> => b !== null);
-
-      if (colorButtons.length === 0) {
-        await ctx.reply("❌ Este producto no tiene stock disponible en ningún color.");
-        await clearSession(chatId);
-        return;
-      }
-
-      await ctx.reply(
-        `Producto: *${product.name}*\n\n🎨 ¿Qué color?`,
-        { parse_mode: "Markdown", reply_markup: { inline_keyboard: colorButtons } }
-      );
-    } else {
-      // Sin variantes de color — ir directo a talle
-      const stock     = product.stock as Record<string, number>;
-      const available = Object.entries(stock).filter(([, qty]) => qty > 0);
-
-      if (available.length === 0) {
-        await ctx.reply("❌ Este producto no tiene stock disponible.");
-        await clearSession(chatId);
-        return;
-      }
-
-      const sizeButtons = sizeKeyboard(available);
-
-      await ctx.reply(
-        `Producto: *${product.name}*\n\n📐 ¿Qué talle?`,
-        { parse_mode: "Markdown", reply_markup: sizeButtons }
-      );
-    }
+    await ctx.reply(`Producto: *${product.name}*\n\n${multiColor ? "🎨 ¿Qué color?" : "📐 ¿Qué talle?"}`, {
+      parse_mode:   "Markdown",
+      reply_markup: multiColor
+        ? {
+            inline_keyboard: colors.flatMap((c, i) =>
+              colorHasStock(c) ? [[{ text: `🎨 ${c.name!.toUpperCase()}`, callback_data: `salecolor:${i}` }]] : []),
+          }
+        : sizeKeyboard(colors[0].stock),
+    });
     return;
   }
 
@@ -204,19 +184,15 @@ export async function handleSaleCallback(ctx: Context) {
     const colorIdx = parseInt(data.replace("salecolor:", ""), 10);
 
     const product = await prisma.product.findUnique({
-      where:  { id: session.saleData?.product_id! },
-      select: { color_variants: true },
+      where:  { id: session.saleData!.product_id! },
+      select: { stock: true, color_variants: true },
     });
     if (!product) return;
 
-    const colorVariants = (product.color_variants as ColorVariant[] | null) ?? [];
-    const variant       = colorVariants[colorIdx];
-    if (!variant) return;
+    const variant = getPurchasableColors(product)[colorIdx];
+    if (!variant?.name) return;
 
-    const stock     = variant.stock as Record<string, number>;
-    const available = Object.entries(stock).filter(([, qty]) => qty > 0);
-
-    if (available.length === 0) {
+    if (!colorHasStock(variant)) {
       await ctx.reply("❌ No hay stock en este color. Elegí otro.");
       return;
     }
@@ -226,16 +202,13 @@ export async function handleSaleCallback(ctx: Context) {
       state: "sale_waiting_size",
       saleData: {
         ...session.saleData,
-        color_index: colorIdx,
-        color_name:  variant.name,
+        color_name: variant.name,
       },
     });
 
-    const sizeButtons = sizeKeyboard(available);
-
     await ctx.reply(
       `🎨 Color: *${variant.name.toUpperCase()}*\n\n📐 ¿Qué talle?`,
-      { parse_mode: "Markdown", reply_markup: sizeButtons }
+      { parse_mode: "Markdown", reply_markup: sizeKeyboard(variant.stock) }
     );
     return;
   }
@@ -298,77 +271,46 @@ export async function handleSaleCallback(ctx: Context) {
     if (session.state !== "sale_confirming") return;
     const d = session.saleData!;
 
-    const product = await prisma.product.findUnique({
-      where:  { id: d.product_id! },
-      select: { price_cost: true, stock: true, color_variants: true },
-    });
-    if (!product) return;
+    // Mismo bloqueo que usan las compras de la web: si alguien está comprando
+    // esa prenda en este momento, se atiende de a uno.
+    const result = await prisma.$transaction(async (tx) => {
+      if (!(await claimSession(tx, chatId, "sale_confirming"))) return "repeated" as const;
+      await lockProducts(tx, [d.product_id!]);
 
-    const hasColor     = d.color_index !== undefined && d.color_index >= 0;
-    const colorVariants = (product.color_variants as ColorVariant[] | null) ?? [];
-
-    // Determinar stock del que hay que descontar
-    const stockToCheck: Record<string, number> = hasColor
-      ? (colorVariants[d.color_index!]?.stock ?? (product.stock as Record<string, number>))
-      : (product.stock as Record<string, number>);
-
-    const currentQty = stockToCheck[d.size!] ?? 0;
-
-    if (currentQty < d.quantity!) {
-      await ctx.reply(
-        `❌ Stock insuficiente. Quedan ${currentQty} u. de talle ${d.size}` +
-        (d.color_name ? ` (${d.color_name})` : "") + "."
-      );
-      await clearSession(chatId);
-      return;
-    }
-
-    // Construir updates de Prisma
-    const legacyStock = product.stock as Record<string, number>;
-    const newLegacyStock = {
-      ...legacyStock,
-      [d.size!]: Math.max(0, (legacyStock[d.size!] ?? 0) - d.quantity!),
-    };
-
-    let updatedColorVariants: ColorVariant[] | null = null;
-    if (hasColor && colorVariants.length > 0) {
-      updatedColorVariants = colorVariants.map((cv, idx) => {
-        if (idx !== d.color_index) return cv;
-        return {
-          ...cv,
-          stock: {
-            ...cv.stock,
-            [d.size!]: Math.max(0, (cv.stock[d.size!] ?? 0) - d.quantity!),
-          },
-        };
+      const product = await tx.product.findUnique({
+        where:  { id: d.product_id! },
+        select: { price_cost: true, stock: true, color_variants: true },
       });
-    }
+      if (!product) return 0;
 
-    await prisma.$transaction([
-      prisma.sale.create({
+      const left = availableUnits(product as unknown as StockState, d.size!, d.color_name) ?? 0;
+      if (left < d.quantity!) return left;
+
+      await tx.sale.create({
         data: {
           product_id:     d.product_id!,
           product_name:   d.product_name!,
           size:           d.size!,
           quantity:       d.quantity!,
           sale_price:     d.sale_price!,
-          cost_price:     Number(product.price_cost),
+          cost_price:     product.price_cost,
           channel:        "offline",
           payment_method: d.payment_method!,
         },
-      }),
-      prisma.product.update({
-        where: { id: d.product_id! },
-        data: {
-          stock: newLegacyStock,
-          ...(updatedColorVariants && {
-            color_variants: JSON.parse(JSON.stringify(updatedColorVariants)),
-          }),
-        },
-      }),
-    ]);
+      });
+      await moveStock(tx, [{ product_id: d.product_id!, size: d.size!, color: d.color_name ?? undefined, qty: d.quantity! }], -1);
+      return "ok" as const;
+    }, TX_OPTIONS);
 
-    await clearSession(chatId);
+    if (result === "repeated") return;
+    if (result !== "ok") {
+      await ctx.reply(
+        `❌ No se registró: ${result === 0 ? "ya no queda stock" : `solo quedan ${result}`} de ` +
+        `${d.product_name} (${variantText(d.size!, d.color_name)}).`
+      );
+      return;
+    }
+    invalidateCatalog();
 
     const colorLine = d.color_name ? ` · ${d.color_name.toUpperCase()}` : "";
     await ctx.reply(

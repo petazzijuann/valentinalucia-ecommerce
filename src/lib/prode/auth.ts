@@ -2,6 +2,7 @@ import {
   scryptSync,
   randomBytes,
   timingSafeEqual,
+  createHash,
   createHmac,
 } from "node:crypto";
 import { cookies } from "next/headers";
@@ -9,10 +10,16 @@ import { prisma } from "@/lib/prisma/client";
 
 const COOKIE_NAME = "prode_session";
 
+/**
+ * Clave para firmar la sesión del prode. Si falta PRODE_SESSION_SECRET se
+ * deriva de la contraseña de la base (que nunca sale del servidor): así la
+ * página no se cae y nadie puede falsificar una sesión.
+ */
 function getSecret(): string {
   const secret = process.env.PRODE_SESSION_SECRET;
   if (secret) return secret;
-  // En producción, un secreto conocido permitiría falsificar cookies de sesión.
+  const db = process.env.DATABASE_URL;
+  if (db) return createHash("sha256").update(`prode:${db}`).digest("hex");
   if (process.env.NODE_ENV === "production") {
     throw new Error("PRODE_SESSION_SECRET no está configurado");
   }

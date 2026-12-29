@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/client";
 import { requireAdmin } from "@/lib/auth/admin";
+import { periodStart } from "@/lib/dates";
 
 export async function GET() {
   const denied = await requireAdmin();
@@ -9,9 +10,7 @@ export async function GET() {
   const [sales, products] = await Promise.all([
     prisma.sale.findMany({
       where: {
-        created_at: {
-          gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-        },
+        created_at: { gte: periodStart("month") },
       },
       select: {
         product_id: true,

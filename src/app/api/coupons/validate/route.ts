@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma/client";
+import { couponDiscount, couponProblem } from "@/lib/coupons";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 const schema = z.object({
   code:     z.string().min(1),
@@ -14,40 +16,33 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
-  const { subtotal } = parsed.data;
-  const code = parsed.data.code.toUpperCase();
+  // Freno para que no se puedan adivinar códigos probando muchos seguidos.
+  if (!rateLimit(`coupon:${clientIp(request)}`, 15, 10 * 60_000)) {
+    return NextResponse.json({ error: "rate_limit" }, { status: 429 });
+  }
 
-  const coupon = await prisma.coupon.findUnique({ where: { code } });
+  const { code, subtotal } = parsed.data;
+
+  const coupon = await prisma.coupon.findUnique({
+    where: { code: code.trim().toUpperCase() },
+  });
+
   if (!coupon) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
-  if (!coupon.is_active) {
-    return NextResponse.json({ error: "inactive" }, { status: 400 });
-  }
-  if (coupon.stock <= 0) {
-    return NextResponse.json({ error: "out_of_stock" }, { status: 400 });
-  }
-  if (coupon.expires_at && coupon.expires_at < new Date()) {
-    return NextResponse.json({ error: "expired" }, { status: 400 });
-  }
-  if (coupon.min_purchase && subtotal < Number(coupon.min_purchase)) {
+  const problem = couponProblem(coupon, subtotal);
+  if (problem) {
     return NextResponse.json(
-      { error: "min_purchase", min: Number(coupon.min_purchase) },
+      { error: problem, ...(problem === "min_purchase" && { min: Number(coupon.min_purchase) }) },
       { status: 400 }
     );
   }
 
-  let discount_amount = 0;
-  if (coupon.type === "percent" && coupon.value) {
-    discount_amount = Math.floor(subtotal * Number(coupon.value) / 100);
-  } else if (coupon.type === "fixed" && coupon.value) {
-    discount_amount = Math.min(Number(coupon.value), subtotal);
-  }
-
   return NextResponse.json({
-    code:  coupon.code,
-    type:  coupon.type,
-    value: coupon.value !== null ? Number(coupon.value) : null,
-    discount_amount,
+    code:            coupon.code,
+    type:            coupon.type,
+    value:           coupon.value !== null ? Number(coupon.value) : null,
+    discount_amount: couponDiscount(coupon, subtotal),
+    min_purchase:    coupon.min_purchase !== null ? Number(coupon.min_purchase) : null,
   });
 }

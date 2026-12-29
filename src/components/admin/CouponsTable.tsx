@@ -1,13 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { adminFetcher } from "@/lib/admin/fetcher";
 import useSWR from "swr";
 import { X, Pencil, Trash2 } from "lucide-react";
 import { formatARS } from "@/lib/utils";
+import { arDay } from "@/lib/dates";
 import type { CouponAdmin } from "@/types";
 import DeleteConfirmDialog from "./DeleteConfirmDialog";
 
-const fetcher = (url: string) => fetch(url).then((r) => r.json() as Promise<CouponAdmin[]>);
+const fetcher = adminFetcher<CouponAdmin[]>;
 
 type CouponType = "percent" | "fixed" | "free_shipping";
 
@@ -38,7 +40,7 @@ function toForm(c: CouponAdmin): FormState {
     value:        c.value !== null ? String(c.value) : "",
     stock:        String(c.stock),
     min_purchase: c.min_purchase !== null ? String(c.min_purchase) : "",
-    expires_at:   c.expires_at ? c.expires_at.slice(0, 10) : "",
+    expires_at:   c.expires_at ? arDay(new Date(c.expires_at)) : "",
     is_active:    c.is_active,
   };
 }
@@ -60,12 +62,12 @@ function formatDiscount(c: CouponAdmin): string {
 function formatExpiry(c: CouponAdmin): string {
   if (!c.expires_at) return "Sin venc.";
   return new Date(c.expires_at).toLocaleDateString("es-AR", {
-    day: "2-digit", month: "2-digit", year: "numeric",
+    day: "2-digit", month: "2-digit", year: "numeric", timeZone: "America/Argentina/Buenos_Aires",
   });
 }
 
 const inputClass = "w-full border border-border bg-background px-3 py-2 text-sm outline-none focus:border-brand-green transition-colors";
-const labelClass = "label-tag text-[10px] text-muted-foreground block mb-1";
+const labelClass = "label-tag text-xs text-muted-foreground block mb-1";
 
 export default function CouponsTable() {
   const { data: coupons, isLoading, mutate } = useSWR<CouponAdmin[]>("/api/admin/coupons", fetcher);
@@ -193,12 +195,11 @@ export default function CouponsTable() {
     <div className="space-y-6">
       <div className="flex items-end justify-between">
         <div>
-          <p className="label-tag text-muted-foreground text-[10px] mb-1">GESTIÓN</p>
-          <h1 className="font-bebas text-5xl">CUPONES</h1>
+          <h1 className="font-display text-4xl">Cupones</h1>
         </div>
         <button
           onClick={openCreate}
-          className="label-tag text-[11px] px-5 py-2 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors"
+          className="label-tag text-xs px-5 py-2 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors"
         >
           NUEVO CUPÓN
         </button>
@@ -218,14 +219,14 @@ export default function CouponsTable() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-muted/30">
-              <th className="label-tag text-[10px] text-left px-4 py-3">CÓDIGO</th>
-              <th className="label-tag text-[10px] text-left px-4 py-3">TIPO</th>
-              <th className="label-tag text-[10px] text-left px-4 py-3">DESCUENTO</th>
-              <th className="label-tag text-[10px] text-right px-4 py-3">STOCK</th>
-              <th className="label-tag text-[10px] text-right px-4 py-3">USOS</th>
-              <th className="label-tag text-[10px] text-left px-4 py-3">VENCIMIENTO</th>
-              <th className="label-tag text-[10px] text-left px-4 py-3">ESTADO</th>
-              <th className="label-tag text-[10px] text-right px-4 py-3">ACCIONES</th>
+              <th className="label-tag text-xs text-left px-4 py-3">CÓDIGO</th>
+              <th className="label-tag text-xs text-left px-4 py-3">TIPO</th>
+              <th className="label-tag text-xs text-left px-4 py-3">DESCUENTO</th>
+              <th className="label-tag text-xs text-right px-4 py-3">STOCK</th>
+              <th className="label-tag text-xs text-right px-4 py-3">USOS</th>
+              <th className="label-tag text-xs text-left px-4 py-3">VENCIMIENTO</th>
+              <th className="label-tag text-xs text-left px-4 py-3">ESTADO</th>
+              <th className="label-tag text-xs text-right px-4 py-3">ACCIONES</th>
             </tr>
           </thead>
           <tbody>
@@ -259,7 +260,7 @@ export default function CouponsTable() {
                     <td className="px-4 py-3 text-right text-muted-foreground">{c.used_count}</td>
                     <td className="px-4 py-3 text-muted-foreground">{formatExpiry(c)}</td>
                     <td className="px-4 py-3">
-                      <span className={`flex items-center gap-1.5 label-tag text-[10px] ${status.cls}`}>
+                      <span className={`flex items-center gap-1.5 label-tag text-xs ${status.cls}`}>
                         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${status.dot}`} />
                         {status.label}
                       </span>
@@ -300,7 +301,7 @@ export default function CouponsTable() {
           <div className="relative z-10 bg-card border-l border-border w-full max-w-md flex flex-col shadow-xl">
             {/* Header */}
             <div className="flex items-center justify-between px-6 py-5 border-b border-border shrink-0">
-              <h2 className="font-bebas text-2xl tracking-wide">
+              <h2 className="font-display text-2xl tracking-wide">
                 {editCoupon ? "EDITAR CUPÓN" : "NUEVO CUPÓN"}
               </h2>
               <button
@@ -405,7 +406,7 @@ export default function CouponsTable() {
 
               {/* Activo */}
               <div className="flex items-center justify-between py-2">
-                <label className="label-tag text-[10px] text-muted-foreground">ACTIVO</label>
+                <label className="label-tag text-xs text-muted-foreground">ACTIVO</label>
                 <button
                   type="button"
                   onClick={() => setField("is_active", !form.is_active)}
@@ -432,14 +433,14 @@ export default function CouponsTable() {
               <button
                 onClick={() => setPanelOpen(false)}
                 disabled={saving}
-                className="label-tag text-[11px] px-5 py-2 border border-border hover:bg-muted transition-colors disabled:opacity-50"
+                className="label-tag text-xs px-5 py-2 border border-border hover:bg-muted transition-colors disabled:opacity-50"
               >
                 CANCELAR
               </button>
               <button
                 onClick={handleSave}
                 disabled={saving}
-                className="label-tag text-[11px] px-5 py-2 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors disabled:opacity-50"
+                className="label-tag text-xs px-5 py-2 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors disabled:opacity-50"
               >
                 {saving ? "GUARDANDO..." : editCoupon ? "GUARDAR CAMBIOS" : "CREAR CUPÓN"}
               </button>

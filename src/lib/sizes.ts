@@ -17,3 +17,27 @@ export function withLetterSizes(stock: Record<string, number>, category?: string
   for (const [size, qty] of Object.entries(stock)) filled[size] ??= qty;
   return filled;
 }
+
+const SIZE_ORDER = [...LETTER_SIZES, "ÚNICO", ...PANTALON_SIZES] as string[];
+
+/** Ordena talles: letras de menor a mayor, único y números. */
+export function sortSizes(sizes: string[]): string[] {
+  const rank = (s: string) => {
+    const i = SIZE_ORDER.indexOf(s.toUpperCase());
+    if (i !== -1) return i;
+    const n = Number(s);
+    return Number.isFinite(n) ? 100 + n : 1000;
+  };
+  return [...sizes].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
+/** Cómo se le muestra el talle a la clienta. */
+export function sizeLabel(size: string): string {
+  return size.toUpperCase() === "ÚNICO" ? "Único" : size;
+}
+
+/** "Talle M · Negro", para carrito y pedidos. */
+export function variantText(size: string, color?: string | null): string {
+  const talle = size.toUpperCase() === "ÚNICO" ? "Talle único" : `Talle ${size}`;
+  return color && color.toLowerCase() !== "único" ? `${talle} · ${color}` : talle;
+}

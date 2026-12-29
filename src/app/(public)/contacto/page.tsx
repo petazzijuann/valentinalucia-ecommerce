@@ -1,50 +1,55 @@
 import type { Metadata } from "next";
 import ContactForm from "@/components/public/ContactForm";
-import ContactInfo from "@/components/public/ContactInfo";
-import ContactHero from "@/components/public/ContactHero";
+import { CONTACT_EMAIL, INSTAGRAM, INSTAGRAM_URL, PICKUP_ADDRESS, WHATSAPP, whatsappLink } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Contacto",
-  description: "Contactate con VALENTINA LUCIA. Respondemos todas las consultas en menos de 24hs.",
+  description: "Escribile a Valentina Lucia por WhatsApp, Instagram o email: talles, envíos y retiros en Rosario.",
+  alternates: { canonical: "/contacto" },
 };
 
-export default function ContactoPage() {
-  return (
-    <>
-      <ContactHero />
-
-      {/* Formulario + info */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-16 lg:gap-24">
-          <div className="contact-form-col">
-            <p className="label-tag text-muted-foreground text-[10px] mb-4 tracking-widest">ENVIANOS UN MENSAJE</p>
-            <ContactForm />
-          </div>
-          <div className="contact-info-col">
-            <ContactInfo />
-          </div>
-        </div>
-      </section>
-
-      {/* Cierre "HABLEMOS" */}
-      <ContactClose />
-    </>
-  );
+/** "+5493412784026" → "341 278-4026" */
+function localPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "").replace(/^549?/, "");
+  return digits.length === 10 ? `${digits.slice(0, 3)} ${digits.slice(3, 6)}-${digits.slice(6)}` : phone;
 }
 
-// Server Component para la franja de cierre
-function ContactClose() {
+export default function ContactoPage() {
+  const whatsapp = whatsappLink("¡Hola! Tengo una consulta sobre la tienda.");
+  const channels = [
+    ...(whatsapp ? [{ label: "WhatsApp", value: localPhone(WHATSAPP), href: whatsapp }] : []),
+    { label: "Instagram", value: `@${INSTAGRAM}`, href: INSTAGRAM_URL },
+    ...(CONTACT_EMAIL ? [{ label: "Email", value: CONTACT_EMAIL, href: `mailto:${CONTACT_EMAIL}` }] : []),
+  ];
+
   return (
-    <section className="bg-green-dark overflow-hidden relative py-24 flex flex-col items-center justify-center text-center px-4">
-      <div className="contact-close-inner">
-        <p className="label-tag text-cream-dark text-[10px] mb-4 tracking-widest">VALENTINA LUCIA</p>
-        <h2 className="font-bebas text-[clamp(60px,12vw,120px)] text-brand-cream leading-none">
-          HABLEMOS
-        </h2>
-        <p className="label-tag text-cream-dark mt-4 tracking-widest">
-          RESPONDEMOS TODAS LAS CONSULTAS
+    <div className="mx-auto grid max-w-[1500px] gap-14 px-4 pb-24 pt-10 sm:px-6 md:grid-cols-2 md:gap-20 md:pb-32 md:pt-20 lg:px-10">
+      <div>
+        <h1 className="font-display text-6xl leading-[0.92] text-brand-green md:text-8xl">
+          Escribinos <em className="block">cuando quieras</em>
+        </h1>
+        <p className="mt-7 max-w-md text-pretty text-lg">
+          Te ayudamos con el talle, el envío o un pedido que ya hiciste. Por WhatsApp es lo más rápido.
         </p>
+        <dl className="mt-10 max-w-lg divide-y divide-border border-y border-border">
+          {channels.map((c) => (
+            <div key={c.label} className="flex items-baseline justify-between gap-6 py-4">
+              <dt className="text-muted-foreground">{c.label}</dt>
+              <dd className="min-w-0 text-right text-lg">
+                <a href={c.href} target={c.href.startsWith("http") ? "_blank" : undefined} rel="noopener noreferrer" className="link-linea break-all">{c.value}</a>
+              </dd>
+            </div>
+          ))}
+          <div className="flex items-baseline justify-between gap-6 py-4">
+            <dt className="text-muted-foreground">Retiros</dt>
+            <dd className="text-right text-lg">{PICKUP_ADDRESS}<span className="block text-base text-muted-foreground">Con día y horario a coordinar</span></dd>
+          </div>
+        </dl>
       </div>
-    </section>
+      <div className="rounded-2xl bg-brand-cream p-6 sm:p-10 md:self-start">
+        <h2 className="mb-6 font-display text-3xl text-brand-green">O dejanos un mensaje</h2>
+        <ContactForm />
+      </div>
+    </div>
   );
 }

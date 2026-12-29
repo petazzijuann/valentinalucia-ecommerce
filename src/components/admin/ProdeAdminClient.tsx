@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Trophy, Check, Lock, Unlock } from "lucide-react";
+import { adminFetcher } from "@/lib/admin/fetcher";
 import TeamFlag from "@/components/prode/TeamFlag";
 
 interface MatchRow {
@@ -21,6 +22,12 @@ interface EditState {
   finished: boolean;
 }
 
+interface ProdeAdminData {
+  matches:     MatchRow[];
+  locked:      boolean;
+  playerCount: number;
+}
+
 export default function ProdeAdminClient() {
   const [matches, setMatches] = useState<MatchRow[]>([]);
   const [edits, setEdits] = useState<Record<string, EditState>>({});
@@ -30,13 +37,7 @@ export default function ProdeAdminClient() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
-  async function load() {
-    const res = await fetch("/api/admin/prode");
-    const data = (await res.json()) as {
-      matches: MatchRow[];
-      locked: boolean;
-      playerCount: number;
-    };
+  function show(data: ProdeAdminData) {
     setMatches(data.matches);
     setLocked(data.locked);
     setPlayerCount(data.playerCount);
@@ -52,8 +53,14 @@ export default function ProdeAdminClient() {
     setLoading(false);
   }
 
+  const load = () => adminFetcher<ProdeAdminData>("/api/admin/prode")
+    .then(show)
+    .catch((err: Error) => { setMessage(err.message); setLoading(false); });
+
   useEffect(() => {
     load();
+    // Solo al abrir la página.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const groups = useMemo(() => {
@@ -115,10 +122,10 @@ export default function ProdeAdminClient() {
       {/* Header */}
       <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
         <div>
-          <h1 className="font-bebas text-3xl text-foreground tracking-widest flex items-center gap-2">
-            <Trophy size={24} /> PRODE
+          <h1 className="font-display text-4xl text-foreground flex items-center gap-2">
+            <Trophy size={24} /> Prode
           </h1>
-          <p className="label-tag text-muted-foreground text-[11px] mt-1">
+          <p className="label-tag text-muted-foreground text-xs mt-1">
             {playerCount} jugador{playerCount === 1 ? "" : "es"} con pronósticos enviados
           </p>
         </div>
@@ -164,7 +171,7 @@ export default function ProdeAdminClient() {
       <div className="flex flex-col gap-8">
         {groups.map(([group, gms]) => (
           <section key={group}>
-            <h2 className="font-bebas text-xl text-foreground tracking-widest mb-3 border-b border-border pb-1">
+            <h2 className="font-display text-xl text-foreground tracking-widest mb-3 border-b border-border pb-1">
               GRUPO {group}
             </h2>
             <div className="flex flex-col divide-y divide-border">
@@ -175,7 +182,7 @@ export default function ProdeAdminClient() {
                     key={m.id}
                     className="grid grid-cols-[2.5rem_1fr_auto_1fr_auto] items-center gap-3 py-2.5 text-sm"
                   >
-                    <span className="label-tag text-[10px] text-muted-foreground">{m.code}</span>
+                    <span className="label-tag text-xs text-muted-foreground">{m.code}</span>
                     <div className="justify-self-end text-right">
                       <TeamFlag code={m.home_team} className="flex-row-reverse" />
                     </div>
@@ -200,7 +207,7 @@ export default function ProdeAdminClient() {
                     <button
                       onClick={() => toggleFinished(m.id)}
                       title="Marcar partido como finalizado"
-                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-[10px] font-bold tracking-widest transition-colors ${
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold tracking-widest transition-colors ${
                         e.finished
                           ? "bg-brand-green text-brand-cream"
                           : "border border-border text-muted-foreground hover:border-brand-green"

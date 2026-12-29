@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma/client";
 import { requireAdmin } from "@/lib/auth/admin";
+import { endOfArDay } from "@/lib/dates";
 
 const couponSchema = z.object({
   code:         z.string().min(1).regex(/^[A-Z0-9]+$/, "Solo letras y números"),
@@ -9,7 +10,7 @@ const couponSchema = z.object({
   value:        z.number().positive().nullable().optional(),
   stock:        z.number().int().min(1),
   min_purchase: z.number().positive().nullable().optional(),
-  expires_at:   z.string().nullable().optional(),
+  expires_at:   z.string().refine((v) => !Number.isNaN(Date.parse(v)), "Fecha inválida").nullable().optional(),
   is_active:    z.boolean().optional().default(true),
 }).superRefine((data, ctx) => {
   if (data.type === "percent") {
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest) {
       value:        type === "free_shipping" ? null : (value ?? null),
       stock,
       min_purchase: min_purchase ?? null,
-      expires_at:   expires_at ? new Date(expires_at) : null,
+      expires_at:   expires_at ? endOfArDay(expires_at) : null,
       is_active:    is_active ?? true,
     },
   });

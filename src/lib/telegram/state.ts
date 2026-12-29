@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma/client";
+import { TX_OPTIONS, type Tx } from "@/lib/orders/fulfill";
 import type { ColorVariant } from "@/types";
 
 export type BotState =
@@ -30,6 +31,7 @@ export type BotState =
   | "sale_confirming"
   // /addcolor
   | "addcolor_waiting_search"
+  | "addcolor_waiting_original"
   | "addcolor_waiting_name"
   | "addcolor_waiting_photos"
   | "addcolor_waiting_stock"
@@ -65,7 +67,6 @@ export interface SaleData {
   suggested_price?: number;
   size?:            string;
   color_name?:      string | null;  // null = producto sin variantes de color
-  color_index?:     number;         // índice en color_variants[] (-1 = sin variantes)
   quantity?:        number;
   sale_price?:      number;
   payment_method?:  string;
@@ -74,6 +75,8 @@ export interface SaleData {
 export interface AddColorData {
   product_id?:   string;
   product_name?: string;
+  /** Color de lo que ya estaba cargado, cuando la prenda tenía uno solo. */
+  original_name?: string;
   color_name?:   string;
   photos?:       string[];
   stock?:        Record<string, number>;
@@ -96,6 +99,8 @@ export interface BotSessionData {
   saleData?:       SaleData;
   addColorData?:   AddColorData;
   addPhotosData?:  AddPhotosData;
+  /** Número de mensaje de cada foto, para conservar el orden de un álbum. */
+  photoOrder?:     Record<string, number>;
 }
 
 export async function getSession(chatId: string): Promise<BotSessionData> {
@@ -118,4 +123,35 @@ export async function clearSession(chatId: string): Promise<void> {
     update: { state: "idle", data: {} },
     create: { chat_id: chatId, state: "idle", data: {} },
   });
+}
+
+/**
+ * Cambia la sesión de a un mensaje por vez. Hace falta cuando Telegram manda
+ * varios juntos, como las fotos de un álbum. Si `change` devuelve null, no toca nada.
+ */
+export async function updateSession(
+  chatId: string,
+  change: (session: BotSessionData) => BotSessionData | null
+): Promise<BotSessionData | null> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM telegram_sessions WHERE chat_id = ${chatId} FOR UPDATE`;
+    const row = await tx.telegramSession.findUnique({ where: { chat_id: chatId } });
+    if (!row) return null;
+    const next = change({ ...(row.data as object), state: row.state as BotState });
+    if (next) await tx.telegramSession.update({ where: { chat_id: chatId }, data: { state: next.state, data: next as object } });
+    return next;
+  }, TX_OPTIONS);
+}
+
+/**
+ * Cierra el paso de confirmación dentro de la misma transacción que guarda los
+ * datos. Devuelve false si ya se había confirmado: así tocar dos veces
+ * "Confirmar" no registra dos ventas ni dos productos.
+ */
+export async function claimSession(tx: Tx, chatId: string, state: BotState): Promise<boolean> {
+  const { count } = await tx.telegramSession.updateMany({
+    where: { chat_id: chatId, state },
+    data:  { state: "idle", data: {} },
+  });
+  return count === 1;
 }

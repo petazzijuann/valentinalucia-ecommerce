@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/client";
 import { requireAdmin } from "@/lib/auth/admin";
+import { arDay } from "@/lib/dates";
 
 export async function GET(request: NextRequest) {
   const denied = await requireAdmin();
@@ -18,10 +19,10 @@ export async function GET(request: NextRequest) {
     const csvCell = (v: string) =>
       `"${(/^[=+\-@\t\r]/.test(v) ? "'" + v : v).replace(/"/g, '""')}"`;
     const rows = subscribers.map((s) =>
-      `${csvCell(s.email)},${s.created_at.toISOString().slice(0, 10)}`
+      `${csvCell(s.email)},${arDay(s.created_at)}`
     );
     const csv = ["email,fecha", ...rows].join("\n");
-    const date = new Date().toISOString().slice(0, 10);
+    const date = arDay();
     return new NextResponse(csv, {
       headers: {
         "Content-Type":        "text/csv; charset=utf-8",

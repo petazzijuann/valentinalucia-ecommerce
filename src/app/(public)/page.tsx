@@ -1,89 +1,63 @@
-import { prisma } from "@/lib/prisma/client";
+import type { Metadata } from "next";
 import HeroSection from "@/components/public/HeroSection";
-import MarqueeSection from "@/components/public/MarqueeSection";
-import AnimatedProductGrid from "@/components/public/AnimatedProductGrid";
-import EssenceSection from "@/components/public/EssenceSection";
-import EmailSubscriptionPopup from "@/components/public/EmailSubscriptionPopup";
-import PublicidadCarrusel from "@/components/public/PublicidadCarrusel";
-import SeccionEditorial from "@/components/public/SeccionEditorial";
+import ProductRow from "@/components/public/ProductRow";
+import CategoriasSection, { type CategoryTile } from "@/components/public/CategoriasSection";
+import Colecciones from "@/components/public/Colecciones";
+import ComoComprar from "@/components/public/ComoComprar";
+import InstagramStrip from "@/components/public/InstagramStrip";
+import { duringBuild, getCatalog } from "@/lib/catalog";
+import { colorHasStock, getPurchasableColors } from "@/lib/stock";
+import { CATEGORIES, INSTAGRAM_URL, PICKUP_ADDRESS, SITE_URL, WHATSAPP } from "@/lib/site";
 import type { ProductPublic } from "@/types";
 
-async function getLatestProducts(): Promise<ProductPublic[]> {
-  try {
-    const products = await prisma.product.findMany({
-      where: { is_published: true },
-      select: {
-        id: true, name: true, slug: true, description: true,
-        category: true, images: true, tags: true,
-        price_sale: true, stock: true, is_published: true,
-        created_at: true, updated_at: true,
-      },
-      orderBy: { created_at: "desc" },
-      take: 4,
-    });
+export const revalidate = 300;
 
-    return products.map((p) => ({
-      ...p,
-      price_sale: Number(p.price_sale),
-      created_at: p.created_at.toISOString(),
-      updated_at: p.updated_at.toISOString(),
-    })) as ProductPublic[];
-  } catch {
-    return [];
-  }
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
+const NOVEDADES = 8;
+
+/** Una foto por categoría, sin repetir las prendas que ya se ven en Novedades. */
+function categoryTiles(products: ProductPublic[]): CategoryTile[] {
+  const shown = new Set(products.slice(0, NOVEDADES).map((p) => p.id));
+  return CATEGORIES.flatMap(({ value, label }) => {
+    const items = products.filter((p) => p.category === value);
+    const pick  = items.find((p) => !shown.has(p.id)) ?? items[0];
+    const image = pick && getPurchasableColors(pick).find(colorHasStock)?.images[0];
+    return image ? [{ value, label, count: items.length, image }] : [];
+  });
 }
 
 export default async function HomePage() {
-  const products = await getLatestProducts();
+  const products = await duringBuild(getCatalog, []);
+  const tiles = categoryTiles(products);
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type":    "ClothingStore",
+    name:       "Valentina Lucia",
+    url:        SITE_URL,
+    logo:       `${SITE_URL}/icon.png`,
+    image:      `${SITE_URL}/publicidades/carrusel/imagen-4.jpeg`,
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: PICKUP_ADDRESS.split(",")[0],
+      addressLocality: "Rosario", addressRegion: "Santa Fe", addressCountry: "AR",
+    },
+    sameAs: [INSTAGRAM_URL],
+    ...(WHATSAPP && { telephone: WHATSAPP }),
+  };
 
   return (
     <>
-      <EmailSubscriptionPopup />
-
-      {/* 1. Hero */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <HeroSection />
-
-      {/* 2. Carrusel de publicidades */}
-      <PublicidadCarrusel />
-
-      {/* 3. Marquee */}
-      <MarqueeSection />
-
-      {/* 4. Últimos productos */}
-      <AnimatedProductGrid products={products} />
-
-      {/* 5. Sección Basic */}
-      <SeccionEditorial
-        label="COLECCIÓN"
-        title="BASIC"
-        images={[
-          { src: "/publicidades/basic/imagen-1.jpeg", alt: "Colección Basic Valentina Lucia - imagen 1" },
-          { src: "/publicidades/basic/imagen-2.jpeg", alt: "Colección Basic Valentina Lucia - imagen 2" },
-        ]}
-      />
-
-      {/* 6. Sección Night */}
-      <SeccionEditorial
-        label="COLECCIÓN"
-        title="NIGHT"
-        images={[
-          { src: "/publicidades/night/imagen-1.jpeg", alt: "Colección Night Valentina Lucia - imagen 1" },
-          { src: "/publicidades/night/imagen-2.jpeg", alt: "Colección Night Valentina Lucia - imagen 2" },
-        ]}
-      />
-
-      {/* 7. Sección Accesorios */}
-      <SeccionEditorial
-        label="COLECCIÓN"
-        title="ACCESORIOS"
-        images={[
-          { src: "/publicidades/accesorios/imagen-1.jpeg", alt: "Accesorios Valentina Lucia - imagen 1" },
-          { src: "/publicidades/accesorios/imagen-2.jpeg", alt: "Accesorios Valentina Lucia - imagen 2" },
-        ]}
-      />
-
-      {/* 8. Nuestra esencia */}
-      <EssenceSection />
+      <div id="novedades" className="mx-auto max-w-[1500px] scroll-mt-20 px-4 py-16 sm:px-6 md:py-28 lg:px-10">
+        <ProductRow title={<>Recién <em>llegado</em></>} href="/tienda" linkLabel="Ver toda la tienda" products={products.slice(0, NOVEDADES)} />
+      </div>
+      <CategoriasSection tiles={tiles} />
+      <Colecciones categories={tiles.map((t) => t.value)} />
+      <ComoComprar />
+      <InstagramStrip />
     </>
   );
 }

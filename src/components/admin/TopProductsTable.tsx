@@ -11,14 +11,14 @@ function MarginBadge({ value }: { value: number }) {
       ? "bg-yellow-500/10 text-yellow-600"
       : "bg-red-600/10 text-red-600";
   return (
-    <span className={`label-tag text-[10px] px-2 py-0.5 ${cls}`}>{value}%</span>
+    <span className={`label-tag text-xs px-2 py-0.5 ${cls}`}>{value}%</span>
   );
 }
 
 export default function TopProductsTable({ products }: { products: Product[] }) {
   return (
     <div className="bg-card border border-border p-6">
-      <p className="label-tag text-[10px] text-muted-foreground mb-4">TOP PRODUCTOS</p>
+      <p className="label-tag text-xs text-muted-foreground mb-4">TOP PRODUCTOS</p>
       {products.length === 0 ? (
         <p className="text-sm text-muted-foreground">Sin ventas en este período.</p>
       ) : (
@@ -28,7 +28,7 @@ export default function TopProductsTable({ products }: { products: Product[] }) 
               {["PRODUCTO", "U.", "GANANCIA", "MARGEN"].map((h) => (
                 <th
                   key={h}
-                  className={`label-tag text-[10px] text-muted-foreground pb-3 ${
+                  className={`label-tag text-xs text-muted-foreground pb-3 ${
                     h === "PRODUCTO" ? "text-left" : "text-right"
                   }`}
                 >

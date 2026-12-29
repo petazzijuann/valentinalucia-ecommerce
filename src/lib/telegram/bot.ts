@@ -2,23 +2,21 @@ import { Telegraf } from "telegraf";
 import { getSession } from "./state";
 import {
   handleNuevo,
-  handlePhoto as handleUploadPhoto,
   handleText as handleUploadText,
   handleCallback as handleUploadCallback,
 } from "./handlers/upload-product";
+import { handlePhoto } from "./photos";
 import { handleVenta, handleSaleText, handleSaleCallback } from "./handlers/sale";
 import { handleMetricas, handleStock } from "./handlers/metrics";
 import {
   handleAddColor,
   handleAddColorText,
   handleAddColorCallback,
-  handleAddColorPhoto,
 } from "./handlers/add-color";
 import {
   handleAddPhotos,
   handleAddPhotosText,
   handleAddPhotosCallback,
-  handleAddPhotosPhoto,
 } from "./handlers/add-photos";
 
 const globalForBot = globalThis as unknown as { telegramBot: Telegraf };
@@ -39,7 +37,24 @@ bot.use(async (ctx, next) => {
     await ctx.reply("⛔ No autorizado.");
     return;
   }
+
+  // Un nombre con "*" o "_" rompe el formato y Telegram rechaza el mensaje:
+  // en ese caso se manda igual, sin formato.
+  const reply = ctx.reply.bind(ctx);
+  ctx.reply = async (text, extra) => {
+    try {
+      return await reply(text, extra);
+    } catch (err) {
+      if (!extra?.parse_mode || !String(err).includes("can't parse entities")) throw err;
+      return reply(String(text).replace(/[*_`]/g, ""), { ...extra, parse_mode: undefined });
+    }
+  };
   return next();
+});
+
+bot.catch(async (err, ctx) => {
+  console.error("Bot de Telegram:", err instanceof Error ? err.message : err);
+  await ctx.reply("❌ Algo falló y no se completó. Probá de nuevo en un momento.").catch(() => {});
 });
 
 // ── Commands ─────────────────────────────────────────────────────────────────
@@ -64,14 +79,7 @@ bot.command("ayuda", async (ctx) => {
 });
 
 // ── Fotos ─────────────────────────────────────────────────────────────────────
-bot.on("photo", async (ctx) => {
-  const chatId  = ctx.from!.id.toString();
-  const session = await getSession(chatId);
-
-  if (session.state.startsWith("addcolor_"))   return handleAddColorPhoto(ctx);
-  if (session.state.startsWith("addphotos_"))  return handleAddPhotosPhoto(ctx);
-  return handleUploadPhoto(ctx);
-});
+bot.on("photo", handlePhoto);
 
 // ── Texto: dispatch por prefijo de estado de sesión ──────────────────────────
 bot.on("text", async (ctx) => {
@@ -82,6 +90,8 @@ bot.on("text", async (ctx) => {
   if (session.state.startsWith("sale_"))      return handleSaleText(ctx);
   if (session.state.startsWith("addcolor_"))  return handleAddColorText(ctx);
   if (session.state.startsWith("addphotos_")) return handleAddPhotosText(ctx);
+
+  await ctx.reply("No entendí. Con /ayuda te muestro todo lo que puedo hacer.");
 });
 
 // ── Callbacks: dispatch por prefijo de data ──────────────────────────────────

@@ -32,7 +32,7 @@ export default async function ProdePage() {
       <section className="bg-brand-green text-brand-cream">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-20 text-center">
           <p className="label-tag text-cream-dark text-[11px] tracking-widest">VALENTINA LUCIA</p>
-          <h1 className="font-bebas text-[clamp(48px,10vw,96px)] leading-none tracking-widest mt-2">
+          <h1 className="font-display text-[clamp(48px,10vw,96px)] leading-none tracking-widest mt-2">
             PRODE · FASE DE GRUPOS
           </h1>
           <p className="text-cream-dark max-w-xl mx-auto mt-4 text-sm">
@@ -74,19 +74,19 @@ export default async function ProdePage() {
 
       {/* Cómo se puntúa */}
       <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-        <h2 className="font-bebas text-3xl text-brand-green tracking-widest text-center mb-8">
+        <h2 className="font-display text-3xl text-brand-green tracking-widest text-center mb-8">
           CÓMO SE PUNTÚA
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-2xl mx-auto">
           <div className="border border-border p-8 text-center">
-            <p className="font-bebas text-6xl text-brand-green">+5</p>
+            <p className="font-display text-6xl text-brand-green">+5</p>
             <p className="label-tag text-xs mt-2">RESULTADO EXACTO</p>
             <p className="text-muted-foreground text-xs mt-2">
               Acertás el marcador justo del partido.
             </p>
           </div>
           <div className="border border-border p-8 text-center">
-            <p className="font-bebas text-6xl text-brand-green">+2</p>
+            <p className="font-display text-6xl text-brand-green">+2</p>
             <p className="label-tag text-xs mt-2">ACIERTO DE GANADOR</p>
             <p className="text-muted-foreground text-xs mt-2">
               Acertás quién gana (o el empate), pero no el marcador.
@@ -97,14 +97,14 @@ export default async function ProdePage() {
 
       {/* Grupos */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <h2 className="font-bebas text-3xl text-brand-green tracking-widest text-center mb-8">
+        <h2 className="font-display text-3xl text-brand-green tracking-widest text-center mb-8">
           LOS GRUPOS
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {GROUPS.map((group) => (
             <div key={group} className="border border-border">
               <div className="bg-brand-green text-brand-cream px-4 py-2">
-                <p className="font-bebas text-lg tracking-widest">GRUPO {group}</p>
+                <p className="font-display text-lg tracking-widest">GRUPO {group}</p>
               </div>
               <ul className="divide-y divide-border">
                 {TEAMS.filter((t) => t.group === group).map((t) => (
@@ -120,7 +120,7 @@ export default async function ProdePage() {
 
       {/* Ranking */}
       <section className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-        <h2 className="font-bebas text-3xl text-brand-green tracking-widest text-center mb-8">
+        <h2 className="font-display text-3xl text-brand-green tracking-widest text-center mb-8">
           RANKING
         </h2>
         <RankingTable players={players} />

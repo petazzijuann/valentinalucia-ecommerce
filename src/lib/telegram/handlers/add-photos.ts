@@ -1,8 +1,10 @@
 import type { Context } from "telegraf";
-import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma/client";
-import { uploadToCloudinary } from "@/lib/cloudinary/upload";
-import { getSession, setSession, clearSession } from "../state";
+import { getSession, setSession, clearSession, claimSession } from "../state";
+import { searchProducts } from "../search";
+import { invalidateCatalog } from "@/lib/catalog";
+import { lockProducts, TX_OPTIONS } from "@/lib/orders/fulfill";
+import { isMultiColor } from "@/lib/stock";
 import type { ColorVariant } from "@/types";
 
 // ── /addphotos ────────────────────────────────────────────────
@@ -25,11 +27,7 @@ export async function handleAddPhotosText(ctx: Context) {
   switch (session.state) {
 
     case "addphotos_waiting_search": {
-      const matches = await prisma.product.findMany({
-        where:  { name: { contains: text, mode: "insensitive" } },
-        select: { id: true, name: true, slug: true, color_variants: true, images: true },
-        take:   8,
-      });
+      const matches = await searchProducts(text);
 
       if (matches.length === 0) {
         await ctx.reply("❌ No encontré productos con ese nombre. Intentá de nuevo:");
@@ -85,42 +83,6 @@ export async function handleAddPhotosText(ctx: Context) {
   }
 }
 
-// ── Foto recibida en /addphotos ───────────────────────────────
-export async function handleAddPhotosPhoto(ctx: Context) {
-  const chatId  = ctx.from!.id.toString();
-  const session = await getSession(chatId);
-
-  if (session.state !== "addphotos_waiting_photos") return;
-
-  const msg    = ctx.message as { photo?: Array<{ file_id: string }> };
-  if (!msg?.photo?.length) return;
-
-  const fileId  = msg.photo[msg.photo.length - 1].file_id;
-  const waiting = await ctx.reply("⏳ Subiendo foto...");
-
-  try {
-    const fileLink      = await ctx.telegram.getFileLink(fileId);
-    const cloudinaryUrl = await uploadToCloudinary(fileLink.toString());
-
-    const current = session.addPhotosData?.photos ?? [];
-    const updated = [...current, cloudinaryUrl];
-
-    await setSession(chatId, {
-      ...session,
-      addPhotosData: { ...session.addPhotosData, photos: updated },
-    });
-
-    await ctx.telegram.deleteMessage(ctx.chat!.id, waiting.message_id);
-    await ctx.reply(
-      `📷 Foto ${updated.length} recibida. Seguí enviando o escribí *LISTO*.`,
-      { parse_mode: "Markdown" }
-    );
-  } catch {
-    await ctx.telegram.deleteMessage(ctx.chat!.id, waiting.message_id);
-    await ctx.reply("❌ Error subiendo la foto. Intentá de nuevo.");
-  }
-}
-
 // ── Callbacks addphotos_ ──────────────────────────────────────
 export async function handleAddPhotosCallback(ctx: Context) {
   const chatId  = ctx.from!.id.toString();
@@ -139,10 +101,8 @@ export async function handleAddPhotosCallback(ctx: Context) {
     if (!product) { await ctx.reply("❌ Producto no encontrado."); return; }
 
     const variants = (product.color_variants as ColorVariant[] | null) ?? [];
-    const hasRealColors = variants.length > 1 ||
-      (variants.length === 1 && variants[0].name !== "Único");
 
-    if (!hasRealColors) {
+    if (!isMultiColor(variants)) {
       // Sin variantes de color reales → agregar directo a product.images
       const existing = variants.length === 1 ? variants[0].images : product.images;
       await setSession(chatId, {
@@ -198,7 +158,7 @@ export async function handleAddPhotosCallback(ctx: Context) {
     const colorIdx = parseInt(data.replace("addphotos:color:", ""));
 
     const product = await prisma.product.findUnique({
-      where:  { id: session.addPhotosData?.product_id! },
+      where:  { id: session.addPhotosData!.product_id! },
       select: { color_variants: true },
     });
     const variants   = (product?.color_variants as ColorVariant[] | null) ?? [];
@@ -230,55 +190,34 @@ export async function handleAddPhotosCallback(ctx: Context) {
     const ap       = session.addPhotosData!;
     const newPhotos = ap.photos ?? [];
 
-    const product = await prisma.product.findUnique({
-      where:  { id: ap.product_id! },
-      select: { images: true, color_variants: true, slug: true },
-    });
-    if (!product) { await ctx.reply("❌ Producto no encontrado."); return; }
+    const saved = await prisma.$transaction(async (tx) => {
+      if (!(await claimSession(tx, chatId, "addphotos_confirming"))) return null;
+      await lockProducts(tx, [ap.product_id!]);
+      const product = await tx.product.findUnique({
+        where:  { id: ap.product_id! },
+        select: { images: true, color_variants: true },
+      });
+      if (!product) return false;
 
-    const variants = (product.color_variants as ColorVariant[] | null) ?? [];
+      const variants = (product.color_variants as ColorVariant[] | null) ?? [];
+      const index    = Math.max(0, ap.color_index ?? 0);
+      const updated  = variants.map((cv, i) => (i === index ? { ...cv, images: [...(cv.images ?? []), ...newPhotos] } : cv));
 
-    if (ap.color_index === -1) {
-      // Sin variantes de color → actualizar images y color_variants[0].images si existe
-      const updatedImages = [...product.images, ...newPhotos];
-      const updatedVariants = variants.length > 0
-        ? variants.map((cv, i) => i === 0 ? { ...cv, images: [...cv.images, ...newPhotos] } : cv)
-        : variants;
-
-      await prisma.product.update({
+      await tx.product.update({
         where: { id: ap.product_id! },
         data:  {
-          images:         updatedImages,
-          ...(updatedVariants.length > 0 && {
-            color_variants: JSON.parse(JSON.stringify(updatedVariants)),
-          }),
+          // Las fotos generales son las del primer color.
+          ...(index === 0 && { images: [...product.images, ...newPhotos] }),
+          ...(updated.length > 0 && { color_variants: updated as unknown as object[] }),
         },
       });
-    } else {
-      // Con variantes de color → actualizar el color elegido
-      const updatedVariants = variants.map((cv, i) =>
-        i === ap.color_index
-          ? { ...cv, images: [...cv.images, ...newPhotos] }
-          : cv
-      );
-      // También actualizar images (legacy) si es el primer color
-      const updatedImages = ap.color_index === 0
-        ? [...product.images, ...newPhotos]
-        : product.images;
+      return true;
+    }, TX_OPTIONS);
 
-      await prisma.product.update({
-        where: { id: ap.product_id! },
-        data:  {
-          color_variants: JSON.parse(JSON.stringify(updatedVariants)),
-          ...(ap.color_index === 0 && { images: updatedImages }),
-        },
-      });
-    }
+    if (saved === null) return;
+    if (!saved) { await ctx.reply("❌ Producto no encontrado."); return; }
+    invalidateCatalog();
 
-    revalidatePath(`/producto/${product.slug}`);
-    revalidatePath("/tienda");
-
-    await clearSession(chatId);
     await ctx.reply(
       `✅ *${newPhotos.length} foto${newPhotos.length === 1 ? "" : "s"} agregada${newPhotos.length === 1 ? "" : "s"}* a "${ap.product_name}"` +
       (ap.color_index !== -1 ? ` (color ${ap.color_name?.toUpperCase()})` : "") +

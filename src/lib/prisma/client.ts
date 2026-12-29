@@ -5,20 +5,27 @@ import pg from "pg";
 const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
 
 function createPrismaClient(): PrismaClient {
-  // Fallback placeholder so PrismaPg/PrismaClient can be instantiated at module
-  // level even when DATABASE_URL is absent (e.g. during Vercel build).
-  // Actual queries will fail at runtime if the URL is wrong, which is caught by
-  // try/catch in each page/API route.
+  // Sin DATABASE_URL (por ejemplo al compilar) igual se puede crear el cliente:
+  // lo que falla después es la consulta, y cada página maneja ese caso.
   const connectionString =
     process.env.DATABASE_URL ??
     "postgresql://placeholder:placeholder@localhost:5432/placeholder";
 
-  // Limitar el pool a 3 conexiones para no superar el límite de Supabase (15 sesiones).
-  const pool    = new pg.Pool({ connectionString, max: 3 });
-  const adapter = new PrismaPg(pool);
-  return new PrismaClient({ adapter });
+  // Supabase acepta pocas conexiones a la vez y Vercel levanta varias copias de
+  // la tienda: cada copia usa UNA y la suelta a los pocos segundos. Si no hay
+  // lugar, espera hasta 10 segundos en vez de fallar al instante.
+  const pool = new pg.Pool({
+    connectionString,
+    max: 1,
+    idleTimeoutMillis: 5_000,
+    connectionTimeoutMillis: 10_000,
+  });
+  // Un corte de la base con la conexión en reposo no tiene que tirar el servidor.
+  pool.on("error", (err) => console.error("Conexión a la base:", err.message));
+
+  return new PrismaClient({ adapter: new PrismaPg(pool) });
 }
 
 export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+globalForPrisma.prisma = prisma;

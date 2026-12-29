@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { isAllowedAdmin } from "@/lib/auth/allowlist";
 
 /**
  * Valida que exista una sesión de Supabase real (no solo la presencia de la
@@ -17,7 +18,7 @@ export async function isAdmin(): Promise<boolean> {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  return !!user;
+  return !!user && isAllowedAdmin(user.email);
 }
 
 /**

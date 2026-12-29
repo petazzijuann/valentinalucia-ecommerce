@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/client";
 import { requireAdmin } from "@/lib/auth/admin";
+import { arDay } from "@/lib/dates";
+
+/** Los gastos guardan solo el día. Sin fecha válida, hoy en Argentina. */
+function expenseDate(value: unknown): Date {
+  const day = typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : arDay();
+  return new Date(`${day}T00:00:00Z`);
+}
 
 export async function GET() {
   const denied = await requireAdmin();
@@ -34,7 +41,7 @@ export async function POST(request: NextRequest) {
   }
   const { description, amount, date, category, notes } = body;
 
-  if (!description?.trim()) {
+  if (typeof description !== "string" || !description.trim()) {
     return NextResponse.json({ error: "La descripción es requerida" }, { status: 400 });
   }
   const amt = parseFloat(amount);
@@ -46,7 +53,7 @@ export async function POST(request: NextRequest) {
     data: {
       description: description.trim(),
       amount:      amt,
-      date:        date ? new Date(date) : new Date(),
+      date:        expenseDate(date),
       category:    category?.trim() || null,
       notes:       notes?.trim() || null,
     },

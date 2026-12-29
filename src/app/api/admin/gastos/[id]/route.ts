@@ -26,12 +26,19 @@ export async function PATCH(
     }
   }
 
+  if (date !== undefined && !/^\d{4}-\d{2}-\d{2}/.test(String(date))) {
+    return NextResponse.json({ error: "La fecha no es válida" }, { status: 400 });
+  }
+  if (!(await prisma.expense.findUnique({ where: { id }, select: { id: true } }))) {
+    return NextResponse.json({ error: "No encontrado" }, { status: 404 });
+  }
+
   const expense = await prisma.expense.update({
     where: { id },
     data: {
       ...(description !== undefined && { description: description.trim() }),
       ...(amount      !== undefined && { amount: parseFloat(amount) }),
-      ...(date        !== undefined && { date: new Date(date) }),
+      ...(date        !== undefined && { date: new Date(`${String(date).slice(0, 10)}T00:00:00Z`) }),
       ...(category    !== undefined && { category: category?.trim() || null }),
       ...(notes       !== undefined && { notes: notes?.trim() || null }),
     },
@@ -57,6 +64,6 @@ export async function DELETE(
   if (denied) return denied;
 
   const { id } = await params;
-  await prisma.expense.delete({ where: { id } });
+  await prisma.expense.deleteMany({ where: { id } });
   return new NextResponse(null, { status: 204 });
 }

@@ -39,7 +39,7 @@ export default async function ProdeJugarPage() {
             <Link href="/prode" className="label-tag text-cream-dark text-[10px] hover:text-brand-cream">
               ← VOLVER AL PRODE
             </Link>
-            <h1 className="font-bebas text-3xl tracking-widest mt-1">MIS PRONÓSTICOS</h1>
+            <h1 className="font-display text-3xl tracking-widest mt-1">MIS PRONÓSTICOS</h1>
           </div>
           <div className="text-right shrink-0">
             <p className="label-tag text-[11px] text-cream-dark">@{player.instagram}</p>

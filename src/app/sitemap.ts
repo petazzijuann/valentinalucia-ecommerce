@@ -1,31 +1,27 @@
 import type { MetadataRoute } from "next";
-import { prisma } from "@/lib/prisma/client";
+import { duringBuild, getCatalog } from "@/lib/catalog";
+import { SITE_URL } from "@/lib/site";
 
-const BASE = process.env.NEXT_PUBLIC_BASE_URL ?? "https://valentinalucia.com.ar";
+export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const staticUrls: MetadataRoute.Sitemap = [
-    { url: BASE,              changeFrequency: "daily",  priority: 1.0, lastModified: new Date() },
-    { url: `${BASE}/tienda`,  changeFrequency: "daily",  priority: 0.9, lastModified: new Date() },
-    { url: `${BASE}/carrito`, changeFrequency: "yearly", priority: 0.2, lastModified: new Date() },
-  ];
+  const products = await duringBuild(getCatalog, []);
+  const newest   = products[0] ? new Date(products[0].updated_at) : undefined;
+  const categories = [...new Set(products.map((p) => p.category))];
 
-  try {
-    const products = await prisma.product.findMany({
-      where:  { is_published: true },
-      select: { slug: true, updated_at: true },
-    });
-
-    const productUrls: MetadataRoute.Sitemap = products.map((p) => ({
-      url:             `${BASE}/producto/${p.slug}`,
-      lastModified:    p.updated_at,
-      changeFrequency: "weekly",
+  return [
+    { url: SITE_URL,               changeFrequency: "daily",   priority: 1.0, lastModified: newest },
+    { url: `${SITE_URL}/tienda`,   changeFrequency: "daily",   priority: 0.9, lastModified: newest },
+    ...categories.map((c) => ({
+      url: `${SITE_URL}/tienda?categoria=${c}`, changeFrequency: "weekly" as const, priority: 0.7,
+    })),
+    { url: `${SITE_URL}/contacto`, changeFrequency: "yearly",  priority: 0.4 },
+    ...products.map((p) => ({
+      url:             `${SITE_URL}/producto/${p.slug}`,
+      lastModified:    new Date(p.updated_at),
+      changeFrequency: "weekly" as const,
       priority:        0.8,
-    }));
-
-    return [...staticUrls, ...productUrls];
-  } catch {
-    // Si la DB no está disponible durante el build, devolvemos solo las URLs estáticas.
-    return staticUrls;
-  }
+      images:          p.images.slice(0, 1),
+    })),
+  ];
 }

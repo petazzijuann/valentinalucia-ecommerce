@@ -1,13 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { adminFetcher } from "@/lib/admin/fetcher";
 import useSWR from "swr";
 import { X, Pencil, Trash2 } from "lucide-react";
 import { formatARS } from "@/lib/utils";
+import { arDay } from "@/lib/dates";
 import type { ExpenseAdmin } from "@/types";
 import DeleteConfirmDialog from "./DeleteConfirmDialog";
 
-const fetcher = (url: string) => fetch(url).then((r) => r.json() as Promise<ExpenseAdmin[]>);
+const fetcher = adminFetcher<ExpenseAdmin[]>;
 
 interface FormState {
   description: string;
@@ -20,7 +22,7 @@ interface FormState {
 const defaultForm: FormState = {
   description: "",
   amount:      "",
-  date:        new Date().toISOString().slice(0, 10),
+  date:        arDay(),
   category:    "",
   notes:       "",
 };
@@ -37,12 +39,12 @@ function toForm(e: ExpenseAdmin): FormState {
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("es-AR", {
-    day: "2-digit", month: "2-digit", year: "numeric",
+    day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC",
   });
 }
 
 const inputClass = "w-full border border-border bg-background px-3 py-2 text-sm outline-none focus:border-brand-green transition-colors";
-const labelClass = "label-tag text-[10px] text-muted-foreground block mb-1";
+const labelClass = "label-tag text-xs text-muted-foreground block mb-1";
 
 const CATEGORIES = ["Packaging", "Materiales", "Marketing", "Servicios", "Envíos", "Impuestos", "Otro"];
 
@@ -75,7 +77,7 @@ export default function GastosTable() {
 
   function openCreate() {
     setEditExpense(null);
-    setForm({ ...defaultForm, date: new Date().toISOString().slice(0, 10) });
+    setForm({ ...defaultForm, date: arDay() });
     setFormError(null);
     setPanelOpen(true);
   }
@@ -163,12 +165,11 @@ export default function GastosTable() {
     <div className="space-y-6">
       <div className="flex items-end justify-between">
         <div>
-          <p className="label-tag text-muted-foreground text-[10px] mb-1">GESTIÓN</p>
-          <h1 className="font-bebas text-5xl">GASTOS</h1>
+          <h1 className="font-display text-4xl">Gastos</h1>
         </div>
         <button
           onClick={openCreate}
-          className="label-tag text-[11px] px-5 py-2 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors"
+          className="label-tag text-xs px-5 py-2 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors"
         >
           NUEVO GASTO
         </button>
@@ -177,8 +178,8 @@ export default function GastosTable() {
       {/* Total */}
       {!isLoading && expenses && expenses.length > 0 && (
         <div className="border border-border px-5 py-4 bg-muted/20 flex items-center justify-between">
-          <span className="label-tag text-[10px] text-muted-foreground">TOTAL REGISTRADO</span>
-          <span className="font-bebas text-2xl text-red-500">{formatARS(total)}</span>
+          <span className="label-tag text-xs text-muted-foreground">TOTAL REGISTRADO</span>
+          <span className="font-display text-2xl text-red-500">{formatARS(total)}</span>
         </div>
       )}
 
@@ -196,11 +197,11 @@ export default function GastosTable() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-muted/30">
-              <th className="label-tag text-[10px] text-left px-4 py-3">FECHA</th>
-              <th className="label-tag text-[10px] text-left px-4 py-3">DESCRIPCIÓN</th>
-              <th className="label-tag text-[10px] text-left px-4 py-3">CATEGORÍA</th>
-              <th className="label-tag text-[10px] text-right px-4 py-3">MONTO</th>
-              <th className="label-tag text-[10px] text-right px-4 py-3">ACCIONES</th>
+              <th className="label-tag text-xs text-left px-4 py-3">FECHA</th>
+              <th className="label-tag text-xs text-left px-4 py-3">DESCRIPCIÓN</th>
+              <th className="label-tag text-xs text-left px-4 py-3">CATEGORÍA</th>
+              <th className="label-tag text-xs text-right px-4 py-3">MONTO</th>
+              <th className="label-tag text-xs text-right px-4 py-3">ACCIONES</th>
             </tr>
           </thead>
           <tbody>
@@ -234,7 +235,7 @@ export default function GastosTable() {
                   </td>
                   <td className="px-4 py-3">
                     {e.category ? (
-                      <span className="label-tag text-[10px] px-2 py-0.5 border border-border text-muted-foreground">
+                      <span className="label-tag text-xs px-2 py-0.5 border border-border text-muted-foreground">
                         {e.category}
                       </span>
                     ) : (
@@ -278,7 +279,7 @@ export default function GastosTable() {
           />
           <div className="relative z-10 bg-card border-l border-border w-full max-w-md flex flex-col shadow-xl">
             <div className="flex items-center justify-between px-6 py-5 border-b border-border shrink-0">
-              <h2 className="font-bebas text-2xl tracking-wide">
+              <h2 className="font-display text-2xl tracking-wide">
                 {editExpense ? "EDITAR GASTO" : "NUEVO GASTO"}
               </h2>
               <button
@@ -358,14 +359,14 @@ export default function GastosTable() {
               <button
                 onClick={() => setPanelOpen(false)}
                 disabled={saving}
-                className="label-tag text-[11px] px-5 py-2 border border-border hover:bg-muted transition-colors disabled:opacity-50"
+                className="label-tag text-xs px-5 py-2 border border-border hover:bg-muted transition-colors disabled:opacity-50"
               >
                 CANCELAR
               </button>
               <button
                 onClick={handleSave}
                 disabled={saving}
-                className="label-tag text-[11px] px-5 py-2 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors disabled:opacity-50"
+                className="label-tag text-xs px-5 py-2 bg-brand-green text-brand-cream hover:bg-green-mid transition-colors disabled:opacity-50"
               >
                 {saving ? "GUARDANDO..." : editExpense ? "GUARDAR CAMBIOS" : "REGISTRAR GASTO"}
               </button>
