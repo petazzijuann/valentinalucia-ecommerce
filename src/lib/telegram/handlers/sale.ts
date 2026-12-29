@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma/client";
 import { getSession, setSession, clearSession } from "../state";
 import { formatARS } from "@/lib/utils";
 import type { ColorVariant } from "@/types";
+import { LETTER_SIZES, PANTALON_SIZES } from "@/lib/sizes";
 
 const PAYMENT_KEYBOARD = {
   inline_keyboard: [
@@ -21,6 +22,20 @@ const PAYMENT_KEYBOARD = {
 function hasRealColors(colorVariants: ColorVariant[]): boolean {
   return colorVariants.length > 1 ||
     (colorVariants.length === 1 && colorVariants[0].name.toLowerCase() !== "único");
+}
+
+/** Botones de talle con stock, ordenados (XXS → XXXL) y en filas de 4 */
+function sizeKeyboard(available: [string, number][]) {
+  const order  = [...LETTER_SIZES, ...PANTALON_SIZES] as string[];
+  const rank   = (s: string) => (order.includes(s) ? order.indexOf(s) : order.length);
+  const sorted = [...available].sort(([a], [b]) => rank(a) - rank(b));
+  const buttons = sorted.map(([size, qty]) => ({
+    text: `${size} (${qty})`,
+    callback_data: `size:${size}`,
+  }));
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += 4) rows.push(buttons.slice(i, i + 4));
+  return { inline_keyboard: rows };
 }
 
 export async function handleVenta(ctx: Context) {
@@ -173,14 +188,7 @@ export async function handleSaleCallback(ctx: Context) {
         return;
       }
 
-      const sizeButtons = {
-        inline_keyboard: [
-          available.map(([size, qty]) => ({
-            text: `${size} (${qty})`,
-            callback_data: `size:${size}`,
-          })),
-        ],
-      };
+      const sizeButtons = sizeKeyboard(available);
 
       await ctx.reply(
         `Producto: *${product.name}*\n\n📐 ¿Qué talle?`,
@@ -223,14 +231,7 @@ export async function handleSaleCallback(ctx: Context) {
       },
     });
 
-    const sizeButtons = {
-      inline_keyboard: [
-        available.map(([size, qty]) => ({
-          text: `${size} (${qty})`,
-          callback_data: `size:${size}`,
-        })),
-      ],
-    };
+    const sizeButtons = sizeKeyboard(available);
 
     await ctx.reply(
       `🎨 Color: *${variant.name.toUpperCase()}*\n\n📐 ¿Qué talle?`,

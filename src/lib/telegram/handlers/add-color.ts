@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma/client";
 import { uploadToCloudinary } from "@/lib/cloudinary/upload";
 import { getSession, setSession, clearSession } from "../state";
 import { parseStock } from "./upload-product";
+import { withLetterSizes } from "@/lib/sizes";
 import type { ColorVariant } from "@/types";
 
 function stockSummary(stock: Record<string, number>): string {
@@ -77,7 +78,7 @@ export async function handleAddColorText(ctx: Context) {
       }
       await setSession(chatId, { ...session, state: "addcolor_waiting_stock" });
       await ctx.reply(
-        `✅ ${photos.length} foto${photos.length === 1 ? "" : "s"} guardada${photos.length === 1 ? "" : "s"}.\n\n📦 Stock para *${session.addColorData?.color_name?.toUpperCase()}*:\n_Ej: S:2 M:3 L:5_`,
+        `✅ ${photos.length} foto${photos.length === 1 ? "" : "s"} guardada${photos.length === 1 ? "" : "s"}.\n\n📦 Stock para *${session.addColorData?.color_name?.toUpperCase()}*:\n_Ej: XXS:0 XS:1 S:2 M:3 L:5 XL:2 XXL:1 XXXL:0_\nLos talles que no pongas quedan en 0.`,
         { parse_mode: "Markdown" }
       );
       break;
@@ -159,7 +160,7 @@ export async function handleAddColorCallback(ctx: Context) {
 
     const existing = await prisma.product.findUnique({
       where:  { id: ad.product_id! },
-      select: { color_variants: true, slug: true },
+      select: { color_variants: true, slug: true, category: true },
     });
     if (!existing) {
       await ctx.reply("❌ Producto no encontrado.");
@@ -169,7 +170,7 @@ export async function handleAddColorCallback(ctx: Context) {
     const newVariant: ColorVariant = {
       name:   ad.color_name!,
       images: ad.photos ?? [],
-      stock:  ad.stock!,
+      stock:  withLetterSizes(ad.stock!, existing.category),
     };
 
     const existingVariants = (existing.color_variants as ColorVariant[] | null) ?? [];

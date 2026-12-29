@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useGSAP } from "@gsap/react";
 import { gsap } from "@/lib/gsap";
 import type { ProductCategory } from "@/types";
+import { LETTER_SIZES } from "@/lib/sizes";
 
 const CATEGORIES: { value: ProductCategory | "todos"; label: string }[] = [
   { value: "todos",      label: "TODOS" },
@@ -15,7 +16,7 @@ const CATEGORIES: { value: ProductCategory | "todos"; label: string }[] = [
   { value: "accesorios", label: "ACCESORIOS" },
 ];
 
-const SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
+const SIZES = LETTER_SIZES;
 
 interface Props {
   categoria?: string;

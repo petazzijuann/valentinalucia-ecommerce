@@ -4,7 +4,9 @@ import { formatARS } from "@/lib/utils";
 import type { ProductPublic } from "@/types";
 
 export default function ProductCard({ product }: { product: ProductPublic }) {
-  const image = product.images[0];
+  const image1 = product.images[0];
+  const image2 = product.images[1]; // segunda foto para el swap en hover
+
   const sizes = Object.entries(product.stock as Record<string, number>)
     .filter(([, qty]) => qty > 0)
     .map(([size]) => size);
@@ -13,25 +15,40 @@ export default function ProductCard({ product }: { product: ProductPublic }) {
     <Link href={`/producto/${product.slug}`} className="group block">
       {/* Imagen */}
       <div className="relative aspect-[3/4] bg-muted overflow-hidden mb-3">
-        {image ? (
-          <Image
-            src={image}
-            alt={product.name}
-            fill
-            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-            className="object-cover group-hover:scale-[1.04] transition-transform duration-[400ms] ease-[power1.out]"
-          />
+        {image1 ? (
+          <>
+            {/* Foto principal — hace zoom y se desvanece en hover */}
+            <Image
+              src={image1}
+              alt={product.name}
+              fill
+              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+              className={`object-cover transition-[transform,opacity] duration-500 ease-out will-change-[transform,opacity] ${
+                image2
+                  ? "group-hover:scale-[1.08] group-hover:opacity-0"
+                  : "group-hover:scale-[1.04]"
+              }`}
+            />
+
+            {/* Foto secundaria — aparece desde ligeramente zoomada en hover */}
+            {image2 && (
+              <Image
+                src={image2}
+                alt={product.name}
+                fill
+                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                className="object-cover transition-opacity duration-500 ease-out will-change-[opacity] scale-[1.08] opacity-0 group-hover:opacity-100"
+              />
+            )}
+          </>
         ) : (
           <div className="absolute inset-0 bg-muted flex items-center justify-center">
             <span className="label-tag text-muted-foreground">SIN IMAGEN</span>
           </div>
         )}
 
-        {/* Overlay crema sutil en hover */}
-        <div className="absolute inset-0 bg-brand-cream opacity-0 group-hover:opacity-[0.06] transition-opacity duration-400" />
-
         {/* Tag de categoría */}
-        <div className="absolute top-3 left-3">
+        <div className="absolute top-3 left-3 z-10">
           <span className="label-tag bg-brand-green text-brand-cream px-2 py-1 text-[10px]">
             {product.category.toUpperCase()}
           </span>

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma/client";
 import { uploadToCloudinary } from "@/lib/cloudinary/upload";
 import { getSession, setSession, clearSession } from "../state";
 import { formatARS } from "@/lib/utils";
+import { withLetterSizes } from "@/lib/sizes";
 import type { ColorVariant } from "@/types";
 
 const CATEGORIES = ["remeras", "pantalones", "buzos", "vestidos", "accesorios", "calzado"];
@@ -83,7 +84,7 @@ function stockHelpText(category?: string): string {
   if (category === "pantalones") {
     return "📦 Stock por talle (numérico):\n`36:2 38:3 40:5 42:2 44:1 46:0`\nPara talle único: `U:5`";
   }
-  return "📦 Stock por talle:\n`S:2 M:3 L:5 XL:2`\nPara talle único: `U:5`";
+  return "📦 Stock por talle:\n`XXS:0 XS:1 S:2 M:3 L:5 XL:2 XXL:1 XXXL:0`\nLos talles que no pongas quedan en 0.\nPara talle único: `U:5`";
 }
 
 function stockSummary(stock: Record<string, number>): string {
@@ -296,8 +297,8 @@ export async function handleText(ctx: Context) {
 
     // ── Stock del color actual ───────────────────────────────
     case "upload_waiting_color_stock": {
-      const stock = parseStock(text);
-      if (!stock) {
+      const parsed = parseStock(text);
+      if (!parsed) {
         await ctx.reply(
           `❌ Formato incorrecto.\n${stockHelpText(session.uploadData?.category)}`,
           { parse_mode: "Markdown" }
@@ -305,6 +306,7 @@ export async function handleText(ctx: Context) {
         break;
       }
 
+      const stock = withLetterSizes(parsed, session.uploadData?.category);
       const newVariant: ColorVariant = {
         name:   session.uploadData?.current_color ?? "Color",
         images: session.uploadData?.current_photos ?? [],
@@ -334,14 +336,15 @@ export async function handleText(ctx: Context) {
 
     // ── Stock (flujo sin color) ──────────────────────────────
     case "upload_waiting_stock": {
-      const stock = parseStock(text);
-      if (!stock) {
+      const parsed = parseStock(text);
+      if (!parsed) {
         await ctx.reply(
           `❌ Formato incorrecto.\n${stockHelpText(session.uploadData?.category)}`,
           { parse_mode: "Markdown" }
         );
         break;
       }
+      const stock = withLetterSizes(parsed, session.uploadData?.category);
       await setSession(chatId, {
         ...session,
         state: "upload_waiting_price_sale",

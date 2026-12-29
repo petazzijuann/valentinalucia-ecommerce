@@ -5,13 +5,11 @@ import { ShoppingBag, Check } from "lucide-react";
 import { gsap } from "@/lib/gsap";
 import { useCartStore } from "@/store/cart";
 import type { ProductPublic, ColorVariant, StockMap } from "@/types";
+import { LETTER_SIZES, PANTALON_SIZES } from "@/lib/sizes";
 
 // Orden de talles por categoría
-const SIZE_ORDER_DEFAULT = ["ÚNICO", "XS", "S", "M", "L", "XL", "XXL"];
-const PANTALON_SIZES     = ["ÚNICO", "36", "38", "40", "42", "44", "46"];
-
 function getSizeOrder(category: string): string[] {
-  return category === "pantalones" ? PANTALON_SIZES : SIZE_ORDER_DEFAULT;
+  return category === "pantalones" ? ["ÚNICO", ...PANTALON_SIZES] : ["ÚNICO", ...LETTER_SIZES];
 }
 
 type BtnStatus = "idle" | "loading" | "done";
